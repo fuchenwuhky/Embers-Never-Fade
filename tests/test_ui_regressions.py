@@ -1,0 +1,99 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def test_slot_is_backed_by_a_real_container_replica():
+    widget = read("scripts/widgets/etemberslot.lua")
+    prefab = read("scripts/prefabs/et_ember_pouch.lua")
+    assert "Class(InvSlot" in widget
+    assert "container:GetItemInSlot(1)" in widget
+    assert 'AddComponent("container")' in prefab
+    assert 'WidgetSetup("et_ember_pouch")' in prefab
+    assert "numslots = 1" in prefab
+    assert "EnableInfiniteStackSize(true)" in prefab
+    assert "container.IsOpenedBy" in prefab
+    assert 'item.prefab == "willow_ember"' in prefab
+
+
+def test_fake_slot_rpc_and_proxy_paths_are_not_registered():
+    main = read("modmain.lua")
+    assert 'AddModRPCHandler(modname, "withdraw_ember"' not in main
+    assert 'AddModRPCHandler(modname, "deposit_ember"' not in main
+    assert 'AddModRPCHandler(modname, "fuel_lighter"' not in main
+    assert "EnsureLinkedSpellBookFn" not in main
+
+
+def test_controller_navigation_uses_the_real_slot_widget():
+    main = read("modmain.lua")
+    assert "GetInventoryLists" in main
+    assert "et_ember_list" in main
+    assert "pouch.replica.container" in main
+
+
+def test_storage_is_prioritized_for_spell_costs():
+    main = read("modmain.lua")
+    assert "local function ConsumeEmbers" in main
+    assert "storage:Consume(fromstorage)" in main
+    assert 'ConsumeByName("willow_ember", left)' in main
+    assert "NOT_ENOUGH_EMBERS" in main
+
+
+def test_old_reservoir_is_migration_only():
+    migration = read("scripts/components/et_ember_reservoir.lua")
+    assert "function Migration:OnLoad" in migration
+    assert "function Migration:OnSave" not in migration
+    assert 'SpawnPrefab("willow_ember")' in migration
+
+
+def test_attraction_is_independent_from_storage():
+    main = read("modmain.lua")
+    assert "owner.components.et_ember_storage" in main
+    assert "storage:GiveItem(inst)" in main
+    assert "owner.components.inventory:GiveItem(inst)" in main
+
+
+def test_vanilla_pocket_only_rule_is_bypassed_only_for_the_pouch():
+    main = read("modmain.lua")
+    assert 'self.inst:HasTag("et_ember_pouch")' in main
+    assert "PouchCanTake(self, item, slot)" in main
+    assert 'item.prefab ~= "willow_ember"' in main
+
+
+def test_unslotted_pickups_prioritize_storage_but_manual_slots_remain_free():
+    main = read("modmain.lua")
+    assert 'slot == nil and self.inst.prefab == "willow"' in main
+    assert "storage:GiveItem(item)" in main
+    assert "OldGiveItem(self, item, slot" in main
+
+
+def test_pouch_put_event_uses_willow_without_changing_real_owner():
+    main = read("modmain.lua")
+    assert "InventoryItem._et_ember_pouch_put_patch" in main
+    assert 'owner:HasTag("et_ember_pouch")' in main
+    assert "self:SetOwner(owner)" in main
+    assert 'self.inst:PushEvent("onputininventory", willow)' in main
+    assert "self.inst.replica.inventoryitem:SetOwner(willow)" in main
+    assert 'willow.prefab ~= "willow"' in main
+
+
+def test_pouch_classified_is_routed_without_opening_duplicate_ui():
+    storage = read("scripts/components/et_ember_storage.lua")
+    classified = read("scripts/prefabs/et_ember_classified.lua")
+    assert "container.classified.Network:SetClassifiedTarget(self.inst)" in storage
+    assert "container.opener = inst" in classified
+    assert "container._isopen = true" in classified
+    assert "OpenContainer" not in classified
+
+
+def test_prefilled_pouch_refreshes_after_hud_creation():
+    main = read("modmain.lua")
+    assert "Existing saves can deliver" in main
+    assert "{ 0, .1, .35, 1 }" in main
+    assert "invbar.et_ember_slot:RefreshTile()" in main
+    widget = read("scripts/widgets/etemberslot.lua")
+    assert "ItemTile.sSetImageFromItem(self.tile.image, item)" in widget

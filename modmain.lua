@@ -1,0 +1,1449 @@
+local _G = GLOBAL
+local TUNING = _G.TUNING
+local math = _G.math
+local string = _G.string
+local table = _G.table
+local tonumber = _G.tonumber
+local pairs = _G.pairs
+local ipairs = _G.ipairs
+local TheSim = _G.TheSim
+local AllPlayers = _G.AllPlayers
+local SpawnPrefab = _G.SpawnPrefab
+local GetTime = _G.GetTime
+local EQUIPSLOTS = _G.EQUIPSLOTS
+local BERNIEALLEGIANCE = _G.BERNIEALLEGIANCE
+
+local function Enabled(name)
+    return GetModConfigData(name) ~= false
+end
+
+local function Number(name, default, minimum, maximum)
+    local value = tonumber(GetModConfigData(name)) or default
+    return math.max(minimum, math.min(maximum, value))
+end
+
+local CFG =
+{
+    SKILL_POINTS = Enabled("skill_points"),
+    DUAL_ALIGNMENT = Enabled("dual_alignment"),
+    LIGHTER_BRIGHTNESS = Enabled("lighter_brightness"),
+    LIGHTER_INDESTRUCTIBLE = Enabled("lighter_indestructible"),
+    LIGHTER_REGEN = Enabled("lighter_regen"),
+    BERNIE_INDESTRUCTIBLE = Enabled("bernie_indestructible"),
+    BERNIE_REGEN_ITEM = Enabled("bernie_regen_item"),
+    BERNIE_LOW_HEALTH = Enabled("bernie_low_health"),
+    BERNIE_SANITY = Enabled("bernie_sanity"),
+    BERNIE_HEAL = Enabled("bernie_heal"),
+    CONTROLLED_BURN_DAMAGE = Enabled("controlled_burn_damage"),
+    CONTROLLED_BURN_LOOT = Enabled("controlled_burn_loot"),
+    FIREBALL_SAFE = Enabled("fireball_safe"),
+    FIRE_BURST_RANGE = Enabled("fire_burst_range"),
+    SHADOW_FIRE_DAMAGE = Enabled("shadow_fire_damage"),
+    LUNAR_FIRE_DAMAGE = Enabled("lunar_fire_damage"),
+    EMBER_DROPS = Enabled("ember_drops"),
+    SPELL_KILL_EMBERS = Enabled("spell_kill_embers"),
+    EMBER_STORAGE = Enabled("ember_storage"),
+    EMBER_ATTRACTION = Enabled("ember_attraction"),
+    ETERNAL_HEART = Enabled("eternal_heart"),
+}
+
+PrefabFiles = { "et_ember_classified", "et_ember_pouch", "et_eternal_heart_fx" }
+
+-- Willow embers are vanilla `canonlygoinpocket` items. Bypass that one base
+-- restriction only for our dedicated pouch; all ordinary containers keep the
+-- original prohibition.
+local function PouchCanTake(self, item, slot)
+    if item == nil or item.prefab ~= "willow_ember" or (slot ~= nil and slot ~= 1) then
+        return false
+    end
+    local existing = self:GetItemInSlot(1)
+    if existing == nil then return true end
+    local stackable = existing.replica ~= nil and existing.replica.stackable
+        or existing.components ~= nil and existing.components.stackable
+    local incoming = item.replica ~= nil and item.replica.stackable
+        or item.components ~= nil and item.components.stackable
+    return stackable ~= nil and incoming ~= nil
+        and stackable:CanStackWith(item)
+        and not stackable:IsFull()
+end
+
+local Container = require("components/container")
+if not Container._et_ember_pouch_accept_patch then
+    Container._et_ember_pouch_accept_patch = true
+    local OldCanTakeItemInSlot = Container.CanTakeItemInSlot
+    function Container:CanTakeItemInSlot(item, slot)
+        if self.inst:HasTag("et_ember_pouch") then
+            return PouchCanTake(self, item, slot)
+        end
+        return OldCanTakeItemInSlot(self, item, slot)
+    end
+end
+
+local ContainerReplica = require("components/container_replica")
+if not ContainerReplica._et_ember_pouch_accept_patch then
+    ContainerReplica._et_ember_pouch_accept_patch = true
+    local OldCanTakeItemInSlot = ContainerReplica.CanTakeItemInSlot
+    function ContainerReplica:CanTakeItemInSlot(item, slot)
+        if self.inst:HasTag("et_ember_pouch") then
+            return PouchCanTake(self, item, slot)
+        end
+        return OldCanTakeItemInSlot(self, item, slot)
+    end
+end
+
+local InventoryItemReplica = require("components/inventoryitem_replica")
+if not InventoryItemReplica._et_ember_pouch_owner_patch then
+    InventoryItemReplica._et_ember_pouch_owner_patch = true
+    local OldIsHeldBy = InventoryItemReplica.IsHeldBy
+    local OldIsGrandOwner = InventoryItemReplica.IsGrandOwner
+    local function IsInEmberPouch(self, guy)
+        if self.inst.prefab ~= "willow_ember" or guy == nil then return false end
+        local classified = guy._et_ember_classified
+        local pouch = classified ~= nil and classified._pouch:value() or nil
+        local container = pouch ~= nil and pouch.replica.container or nil
+        return container ~= nil and container:GetItemInSlot(1) == self.inst
+    end
+    function InventoryItemReplica:IsHeldBy(guy)
+        if IsInEmberPouch(self, guy) then return true end
+        return OldIsHeldBy(self, guy)
+    end
+    function InventoryItemReplica:IsGrandOwner(guy)
+        if IsInEmberPouch(self, guy) then return true end
+        return OldIsGrandOwner(self, guy)
+    end
+end
+
+-- Vanilla willow_ember assumes the argument of its onputininventory event is
+-- always a player and immediately reads owner.components.skilltreeupdater.
+-- Keep the real direct owner as our pouch, but deliver the grand owner to that
+-- event so vanilla spell setup and skill refresh listeners bind to Willow.
+local InventoryItem = require("components/inventoryitem")
+if not InventoryItem._et_ember_pouch_put_patch then
+    InventoryItem._et_ember_pouch_put_patch = true
+    local OldOnPutInInventory = InventoryItem.OnPutInInventory
+    function InventoryItem:OnPutInInventory(owner)
+        if self.inst.prefab ~= "willow_ember"
+            or owner == nil
+            or not owner:HasTag("et_ember_pouch") then
+            return OldOnPutInInventory(self, owner)
+        end
+
+        local willow = owner.components.inventoryitem ~= nil
+            and owner.components.inventoryitem:GetGrandOwner() or nil
+        if willow == nil or willow.prefab ~= "willow" then
+            return OldOnPutInInventory(self, owner)
+        end
+
+        -- This mirrors the base method, except for the final event argument.
+        self:SetOwner(owner)
+        owner:AddChild(self.inst)
+        self.inst:RemoveFromScene()
+        self.inst.Transform:SetPosition(0, 0, 0)
+        self:HibernateLivingItem()
+        if self.onputininventoryfn ~= nil then
+            self.onputininventoryfn(self.inst, owner)
+        end
+        self.inst:PushEvent("onputininventory", willow)
+        -- Component ownership remains the pouch, while the replica is routed
+        -- to Willow so the owning client receives the item and its spellbook.
+        if self.inst.replica.inventoryitem ~= nil then
+            self.inst.replica.inventoryitem:SetOwner(willow)
+        end
+
+        if self.inst.components.container ~= nil then
+            for _, item in pairs(self.inst.components.container.slots) do
+                item:PushEvent("onownerputininventory", owner)
+            end
+        end
+    end
+end
+
+local LIGHTER_REGEN_SECONDS = 480 * Number("lighter_regen_days", 1, .25, 5)
+local BERNIE_REGEN_SECONDS = 480 * Number("bernie_regen_days", 2, .5, 10)
+local EMBER_ABSORB_RANGE = Number("ember_absorb_range", 20, 5, 40)
+local SKILL_POINT_LIMIT = Number("skill_point_limit", 24, 15, 24)
+local BERNIE_LOW_HEALTH_THRESHOLD = Number("bernie_low_health_threshold", .30, .10, .60)
+local BERNIE_SANITY_1 = Number("bernie_sanity_1", .40, .20, .60)
+local BERNIE_SANITY_2 = math.max(BERNIE_SANITY_1 + .05, Number("bernie_sanity_2", .70, .40, .90))
+local BERNIE_HEAL_1 = Number("bernie_heal_1", .01, .005, .05)
+local BERNIE_HEAL_2 = math.max(BERNIE_HEAL_1, Number("bernie_heal_2", .03, .01, .10))
+local CONTROLLED_BURN_MULTIPLIER = Number("controlled_burn_multiplier", 3, 1, 5)
+local FIRE_BURST_RADIUS = Number("fire_burst_radius", 13, 5, 20)
+local SHADOW_FIRE_DAMAGE = Number("shadow_fire_damage_value", 100, 20, 200)
+local SHADOW_FIRE_PLANAR_DAMAGE = Number("shadow_fire_planar_damage", 130, 0, 250)
+local LUNAR_FIRE_DAMAGE = Number("lunar_fire_damage_value", 100, 20, 200)
+local LUNAR_FIRE_PLANAR_DAMAGE = Number("lunar_fire_planar_damage", 130, 0, 250)
+local SHADOW_FIRE_COOLDOWN = Number("shadow_fire_cooldown", 5, 4, 13)
+local LUNAR_FIRE_COOLDOWN = Number("lunar_fire_cooldown", 5, 4, 13)
+local EMBER_DROP_NORMAL = Number("ember_drop_normal", 2, 1, 5)
+local EMBER_DROP_LARGE = Number("ember_drop_large", 4, 2, 10)
+local EMBER_DROP_BOSS_MIN = Number("ember_drop_boss_min", 10, 5, 30)
+local EMBER_DROP_BOSS_MAX = math.max(EMBER_DROP_BOSS_MIN, Number("ember_drop_boss_max", 11, 5, 30))
+local ETERNAL_HEART_START_EMBERS = Number("eternal_start_embers", 30, 5, 100)
+local ETERNAL_HEART_START_SANITY = Number("eternal_start_sanity", 50, 0, 100)
+
+TUNING.ETERNAL_HEART_PHASE1_TIME = Number("eternal_phase1_time", 30, 10, 120)
+TUNING.ETERNAL_HEART_PHASE1_DRAIN = Number("eternal_phase1_drain", 1, 0, 5)
+TUNING.ETERNAL_HEART_PHASE2_DRAIN = Number("eternal_phase2_drain", 2, 1, 10)
+TUNING.ETERNAL_HEART_SPEED_BONUS = Number("eternal_speed_bonus", .25, 0, .50)
+TUNING.ETERNAL_HEART_TEMPERATURE = Number("eternal_temperature", 35, 20, 50)
+TUNING.ETERNAL_HEART_SPELL_GAP = Number("eternal_spell_gap", 3, 1, 10)
+TUNING.ETERNAL_HEART_LUNAR_COLDNESS = Number("eternal_lunar_coldness", 1, 0, 5)
+TUNING.ETERNAL_HEART_FALLBACK_DAMAGE = Number("eternal_fallback_damage", 15, 0, 50)
+TUNING.ETERNAL_HEART_BERNIE_DAMAGE = Number("eternal_bernie_damage", .30, 0, 1)
+TUNING.ETERNAL_HEART_BERNIE_SPEED = Number("eternal_bernie_speed", .20, 0, .50)
+TUNING.ETERNAL_HEART_BERNIE_ATTACK_SPEED = Number("eternal_bernie_attack_speed", .20, 0, .50)
+TUNING.ETERNAL_HEART_BERNIE_HEAL = Number("eternal_bernie_heal", .05, 0, .10)
+TUNING.ETERNAL_HEART_BERNIE_TAUNT_PERIOD = Number("eternal_bernie_taunt_period", 1, .5, 5)
+TUNING.ETERNAL_HEART_BERNIE_TAUNT_RADIUS = Number("eternal_bernie_taunt_radius", 16, 6, 20)
+TUNING.ETERNAL_HEART_BERNIE_REFLECT = Number("eternal_bernie_reflect", 50, 0, 150)
+
+if CFG.ETERNAL_HEART then
+    _G.STRINGS.PYROMANCY.FIRE_FRENZY = string.format(
+        "永燃之心（%d余烬、%d理智）",
+        ETERNAL_HEART_START_EMBERS,
+        ETERNAL_HEART_START_SANITY)
+    _G.STRINGS.SKILLTREE.WILLOW.WILLOW_FIRE_FRENZY_TITLE = "永燃之心"
+    _G.STRINGS.SKILLTREE.WILLOW.WILLOW_FIRE_FRENZY_DESC =
+        string.format(
+            "消耗%d余烬和%d理智进入永燃状态；再次释放可主动关闭。",
+            ETERNAL_HEART_START_EMBERS,
+            ETERNAL_HEART_START_SANITY)
+    _G.STRINGS.CHARACTERS.GENERIC.ACTIONFAIL.CASTAOE.LOW_SANITY = "理智不足，无法点燃永燃之心。"
+    _G.STRINGS.CHARACTERS.WILLOW.ACTIONFAIL.CASTAOE.LOW_SANITY = "我的脑袋还不够热！"
+end
+
+-- Willow still receives damage during Eternal Heart, but player-control state
+-- transitions are suppressed. Component-level freeze/sleep/pin prevention is
+-- handled by et_eternal_heart; these are the remaining SG-driven reactions.
+if CFG.ETERNAL_HEART then
+    local ETERNAL_HEART_CONTROL_EVENTS =
+    {
+        attacked = true,
+        knockback = true,
+        snared = true,
+        startled = true,
+        repelled = true,
+        knockedout = true,
+        freeze = true,
+        pinned = true,
+    }
+
+    local function PatchEternalHeartStategraph(sg)
+        for eventname, event in pairs(sg.events) do
+            if ETERNAL_HEART_CONTROL_EVENTS[eventname] and not event._et_eternal_heart_wrapped then
+                event._et_eternal_heart_wrapped = true
+                local oldfn = event.fn
+                event.fn = function(inst, data, ...)
+                    if inst:HasTag("et_eternal_heart") then
+                        return
+                    end
+                    return oldfn(inst, data, ...)
+                end
+            end
+        end
+    end
+
+    AddStategraphPostInit("wilson", PatchEternalHeartStategraph)
+    AddStategraphPostInit("wilson_client", PatchEternalHeartStategraph)
+end
+
+local SpellBookCooldowns = require("components/spellbookcooldowns")
+if CFG.ETERNAL_HEART and not SpellBookCooldowns._et_eternal_heart_patched then
+    SpellBookCooldowns._et_eternal_heart_patched = true
+    local OldRestartSpellCooldown = SpellBookCooldowns.RestartSpellCooldown
+    function SpellBookCooldowns:RestartSpellCooldown(spellname, duration)
+        local heart = self.inst.components.et_eternal_heart
+        if heart ~= nil and heart:IsActive() and not heart._ending_spell_lock
+            and (spellname == "lunar_fire" or spellname == "shadow_fire") then
+            heart:BeginSpellLock(spellname)
+            return OldRestartSpellCooldown(self, spellname, 3600)
+        end
+        return OldRestartSpellCooldown(self, spellname, duration)
+    end
+end
+
+-- Tunable skill values selected in the design document.
+if CFG.CONTROLLED_BURN_DAMAGE then TUNING.CONTROLLED_BURN_DAMAGE_MULT = CONTROLLED_BURN_MULTIPLIER end
+if CFG.FIRE_BURST_RANGE then TUNING.FIRE_BURST_RANGE = FIRE_BURST_RADIUS end
+if CFG.BERNIE_SANITY then
+    TUNING.SKILLS.WILLOW_BERNIESANITY_1 = BERNIE_SANITY_1
+    TUNING.SKILLS.WILLOW_BERNIESANITY_2 = BERNIE_SANITY_2
+end
+if CFG.SHADOW_FIRE_DAMAGE or CFG.ETERNAL_HEART then
+    TUNING.WILLOW_SHADOW_FIRE_COOLDOWN = SHADOW_FIRE_COOLDOWN
+end
+if CFG.LUNAR_FIRE_DAMAGE or CFG.ETERNAL_HEART then
+    TUNING.WILLOW_LUNAR_FIRE_COOLDOWN = LUNAR_FIRE_COOLDOWN
+end
+if CFG.LUNAR_FIRE_DAMAGE then
+    TUNING.WILLOW_LUNAR_FIRE_DAMAGE = LUNAR_FIRE_DAMAGE
+    TUNING.WILLOW_LUNAR_FIRE_PLANAR_DAMAGE = LUNAR_FIRE_PLANAR_DAMAGE
+end
+local LIGHTER_BRIGHTNESS_LEVEL = GetModConfigData("lighter_brightness_level") or "enhanced"
+if CFG.LIGHTER_BRIGHTNESS then
+    -- Keep the replicated skill tiers exactly vanilla. Values above tier 4
+    -- either exceed the original lookup tables or reveal the square boundary
+    -- of the engine's point-light render texture. Extra brightness is supplied
+    -- with an overlapping radius-5 light instead.
+    TUNING.SKILLS.WILLOW_BRIGHTNESS_1 = 2.5
+    TUNING.SKILLS.WILLOW_BRIGHTNESS_2 = 4
+end
+
+-- Range alone does not guarantee a visibly brighter light. Apply a modest
+-- intensity boost to every lighter skin, keyed by the replicated light tier.
+-- Vanilla tiers remain exactly at the base intensity (.75).
+if CFG.LIGHTER_BRIGHTNESS then
+    local lighter_fire_prefabs =
+    {
+        "lighterfire",
+        "lighterfire_glass",
+        "lighterfire_haunteddoll",
+        "lighterfire_heart",
+        "lighterfire_old",
+        "lighterfire_ragged",
+        "lighterfire_rose",
+    }
+
+    local function EnsureSupplementalLighterLight(inst)
+        if inst._et_supplemental_light ~= nil and inst._et_supplemental_light:IsValid() then
+            return inst._et_supplemental_light
+        end
+        if _G.TheNet ~= nil and _G.TheNet:IsDedicated() then
+            return nil
+        end
+
+        local light = _G.CreateEntity()
+        light:AddTag("FX")
+        light.entity:SetCanSleep(false)
+        light.persists = false
+        light.entity:AddTransform()
+        light.entity:AddLight()
+        light.entity:SetParent(inst._light.entity)
+        light.Transform:SetPosition(0, 0, 0)
+        light.Light:SetColour(255 / 255, 190 / 255, 80 / 255)
+        light.Light:Enable(false)
+        inst._et_supplemental_light = light
+        return light
+    end
+
+    local function RefreshEnhancedLighterLight(inst, requested_tier)
+        if inst._light == nil or inst._light.Light == nil or inst._lightrange == nil then
+            return
+        end
+        local tier = requested_tier or inst._lightrange:value()
+        -- net_tinybyte quantizes the vanilla 2.5 tier; always render from the
+        -- replicated value so host and remote clients agree.
+        tier = inst._lightrange:value()
+        local supplemental = EnsureSupplementalLighterLight(inst)
+        local enhanced = LIGHTER_BRIGHTNESS_LEVEL ~= "vanilla" and tier >= 3
+        if supplemental ~= nil and enhanced then
+            local tier2 = tier >= 4
+            -- Forest fires use a low falloff (.2) and radius up to 7. This is
+            -- what gives them a broad natural circle. Disable the lighter's
+            -- concentrated .75/.9 light entirely so no square core remains.
+            inst._light.Light:Enable(false)
+            supplemental.Light:SetRadius(
+                LIGHTER_BRIGHTNESS_LEVEL == "bright"
+                    and (tier2 and 7 or 6)
+                    or (tier2 and 6 or 5)
+            )
+            supplemental.Light:SetFalloff(tier2 and .2 or .25)
+            supplemental.Light:SetIntensity(.9)
+            supplemental.Light:SetColour(255 / 255, 190 / 255, 121 / 255)
+            supplemental.Light:Enable(true)
+        else
+            inst._light.Light:SetRadius(TUNING.TORCH_RADIUS[tier] or 2)
+            inst._light.Light:SetFalloff(TUNING.TORCH_FALLOFF[tier] or .5)
+            inst._light.Light:SetIntensity(.75)
+            inst._light.Light:Enable(true)
+            if supplemental ~= nil then
+                supplemental.Light:Enable(false)
+            end
+        end
+    end
+
+    -- A stable top-level replacement for the server/host path. Unlike the
+    -- previous closure, this captures no per-entity old function and remains
+    -- safe for rollback/save serialization.
+    local function SetEnhancedLighterLightRange(inst, value)
+        if value ~= inst._lightrange:value() then
+            inst._lightrange:set(value)
+        end
+        RefreshEnhancedLighterLight(inst)
+    end
+
+    for _, prefab in ipairs(lighter_fire_prefabs) do
+        AddPrefabPostInit(prefab, function(inst)
+            if _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
+                -- A local host renders from the master simulation, so this
+                -- path must also apply the visual light values.
+                inst.SetLightRange = SetEnhancedLighterLightRange
+            else
+                inst:ListenForEvent("lightrangedirty", function(fx)
+                    -- Run after lighterfire_common has applied its vanilla
+                    -- table values, regardless of listener ordering.
+                    fx:DoTaskInTime(0, RefreshEnhancedLighterLight)
+                end)
+                inst:DoTaskInTime(0, RefreshEnhancedLighterLight)
+            end
+        end)
+    end
+end
+
+--------------------------------------------------------------------------
+-- Bernie activation and Controlled Burning loot protection.
+
+local berniecommon = require("prefabs/bernie_common")
+local OldIsLeaderCrazy = berniecommon.isleadercrazy
+local OldHotHeaded = berniecommon.hotheaded
+berniecommon.isleadercrazy = function(inst, leader)
+    if CFG.ETERNAL_HEART and leader ~= nil
+        and leader.components.et_eternal_heart ~= nil
+        and leader.components.et_eternal_heart:IsActive() then
+        return true
+    end
+    if CFG.BERNIE_LOW_HEALTH and leader ~= nil
+        and leader.prefab == "willow"
+        and leader.components.health ~= nil
+        and leader.components.health:GetPercent() <= BERNIE_LOW_HEALTH_THRESHOLD then
+        return true
+    end
+    return OldIsLeaderCrazy(inst, leader)
+end
+
+berniecommon.hotheaded = function(inst, leader)
+    -- BernieBigBrain's follow check only knows the original 50% sanity rule
+    -- plus hotheaded(). Mirror all of our activation conditions here so an
+    -- activated Bernie keeps Willow as leader at 50%-70% sanity or low health.
+    if berniecommon.isleadercrazy(inst, leader) then
+        return true
+    end
+    return OldHotHeaded(inst, leader)
+end
+
+local LootDropper = require("components/lootdropper")
+if CFG.CONTROLLED_BURN_LOOT and not LootDropper._et_controlled_burn_loot_patched then
+    LootDropper._et_controlled_burn_loot_patched = true
+    local OldSpawnLootPrefab = LootDropper.SpawnLootPrefab
+    function LootDropper:SpawnLootPrefab(...)
+        local controlled_burn = self.inst.components.burnable ~= nil
+            and self.inst.components.burnable:GetControlledBurn()
+        local loot = OldSpawnLootPrefab(self, ...)
+        if controlled_burn and loot ~= nil and loot.components.burnable ~= nil then
+            -- The base game deliberately starts controlled-burn loot smouldering.
+            -- Willow's Controlled Burning skill now leaves that loot intact instead.
+            loot.components.burnable:Extinguish()
+        end
+        return loot
+    end
+end
+
+-- Fire Ball creates an emberlight. Keep its light, warmth and lifetime, but
+-- remove the heat propagator that ignites nearby flammable world objects.
+if CFG.FIREBALL_SAFE then AddPrefabPostInit("emberlight", function(inst)
+    if _G.TheWorld ~= nil and _G.TheWorld.ismastersim and inst.components.propagator ~= nil then
+        inst:RemoveComponent("propagator")
+    end
+end) end
+
+--------------------------------------------------------------------------
+-- Skill tree: configurable Willow points and both allegiances.
+
+local SkillTreeData = require("skilltreedata")
+local skilltreedefs = require("prefabs/skilltree_defs")
+
+if CFG.SKILL_POINTS and not SkillTreeData._et_willow_patched then
+    SkillTreeData._et_willow_patched = true
+
+    local OldGetAvailableSkillPoints = SkillTreeData.GetAvailableSkillPoints
+    function SkillTreeData:GetAvailableSkillPoints(characterprefab)
+        if characterprefab == "willow" then
+            local activated = self.activatedskills[characterprefab]
+            return SKILL_POINT_LIMIT - (activated ~= nil and _G.table.count(activated) or 0)
+        end
+        return OldGetAvailableSkillPoints(self, characterprefab)
+    end
+
+    local OldValidateCharacterData = SkillTreeData.ValidateCharacterData
+    function SkillTreeData:ValidateCharacterData(characterprefab, activatedskills, skillxp)
+        if characterprefab == "willow" then
+            if activatedskills == nil or _G.table.count(activatedskills) > SKILL_POINT_LIMIT then
+                return false
+            end
+            local defs = skilltreedefs.SKILLTREE_DEFS.willow
+            if defs == nil then
+                return false
+            end
+            for skillname in pairs(activatedskills) do
+                local def = defs[skillname]
+                if def == nil or def.lock_open ~= nil then
+                    return false
+                end
+            end
+            return true
+        end
+        return OldValidateCharacterData(self, characterprefab, activatedskills, skillxp)
+    end
+end
+
+local willowdefs = skilltreedefs.SKILLTREE_DEFS.willow
+if CFG.ETERNAL_HEART and willowdefs ~= nil and willowdefs.willow_fire_frenzy ~= nil then
+    -- Skill-tree definitions cache their localized strings when the module is
+    -- loaded, which may happen before modmain changes STRINGS. Replace the
+    -- cached values as well so both new and existing worlds show the new name.
+    willowdefs.willow_fire_frenzy.title = "永燃之心"
+    willowdefs.willow_fire_frenzy.desc =
+        string.format(
+            "消耗%d余烬和%d理智进入永燃状态；再次释放可主动关闭。",
+            ETERNAL_HEART_START_EMBERS,
+            ETERNAL_HEART_START_SANITY)
+end
+if CFG.DUAL_ALIGNMENT and willowdefs ~= nil then
+    -- Preserve boss progression, remove only the opposite-allegiance exclusion.
+    if willowdefs.willow_allegiance_lock_1 ~= nil then
+        willowdefs.willow_allegiance_lock_1.lock_open = function(prefabname, activatedskills, readonly)
+            if readonly then
+                return "question"
+            end
+            return _G.TheGenericKV:GetKV("fuelweaver_killed") == "1"
+        end
+    end
+    if willowdefs.willow_allegiance_lock_4 ~= nil then
+        willowdefs.willow_allegiance_lock_4.lock_open = function(prefabname, activatedskills, readonly)
+            if readonly then
+                return "question"
+            end
+            return _G.TheGenericKV:GetKV("celestialchampion_killed") == "1"
+        end
+    end
+end
+
+--------------------------------------------------------------------------
+-- Ember inventory integration using a real one-slot container.
+
+local function GetReservoirCount(inst)
+    if inst == nil or inst.prefab ~= "willow" then
+        return 0
+    end
+    if inst.components ~= nil and inst.components.et_ember_storage ~= nil then
+        return inst.components.et_ember_storage:GetCount()
+    end
+    return 0
+end
+
+local Inventory = require("components/inventory")
+local ET_NOOP_EMBER_REMOVAL = { Remove = function() end }
+if not Inventory._et_ember_has_patched then
+    Inventory._et_ember_has_patched = true
+    local OldGiveItem = Inventory.GiveItem
+    function Inventory:GiveItem(item, slot, ...)
+        if CFG.EMBER_STORAGE and slot == nil and self.inst.prefab == "willow"
+            and item ~= nil and item.prefab == "willow_ember" then
+            local storage = self.inst.components.et_ember_storage
+            if storage ~= nil and storage:GiveItem(item) then
+                return true
+            end
+        end
+        return OldGiveItem(self, item, slot, ...)
+    end
+
+    local OldHas = Inventory.Has
+    function Inventory:Has(prefab, amount, checkallcontainers)
+        if CFG.EMBER_STORAGE and prefab == "willow_ember" and self.inst.prefab == "willow" then
+            local _, pocketcount = OldHas(self, prefab, amount, checkallcontainers)
+            local count = GetReservoirCount(self.inst) + (pocketcount or 0)
+            return count >= amount, count
+        end
+        return OldHas(self, prefab, amount, checkallcontainers)
+    end
+
+    local OldRemoveItem = Inventory.RemoveItem
+    function Inventory:RemoveItem(item, ...)
+        if CFG.EMBER_STORAGE and self.inst._et_consume_slot_embers_only
+            and item ~= nil and item.prefab == "willow_ember"
+            then
+            -- Vanilla's private Willow consumer immediately calls :Remove()
+            -- on this return value. A no-op removal object safely suppresses
+            -- that first pass; ConsumeEmbers performs the real dedicated-first
+            -- deduction after the spell succeeds.
+            return ET_NOOP_EMBER_REMOVAL
+        end
+        return OldRemoveItem(self, item, ...)
+    end
+end
+
+local Stackable = require("components/stackable")
+if CFG.EMBER_STORAGE and not Stackable._et_slot_cast_patched then
+    Stackable._et_slot_cast_patched = true
+    local OldSetStackSize = Stackable.SetStackSize
+    function Stackable:SetStackSize(size)
+        local item = self.inst
+        local inventoryitem = item.components.inventoryitem
+        local owner = inventoryitem ~= nil and inventoryitem:GetGrandOwner() or nil
+        if owner ~= nil and owner._et_consume_slot_embers_only
+            and item.prefab == "willow_ember" then
+            return self.stacksize
+        end
+        return OldSetStackSize(self, size)
+    end
+end
+
+local InventoryReplica = require("components/inventory_replica")
+if not InventoryReplica._et_ember_has_patched then
+    InventoryReplica._et_ember_has_patched = true
+    local OldHas = InventoryReplica.Has
+    function InventoryReplica:Has(prefab, amount, checkallcontainers)
+        if CFG.EMBER_STORAGE and prefab == "willow_ember" and self.inst.prefab == "willow" then
+            local _, pocketcount = OldHas(self, prefab, amount, checkallcontainers)
+            local classified = self.inst._et_ember_classified
+            local pouch = classified ~= nil and classified._pouch:value() or nil
+            local slotitem = pouch ~= nil and pouch.replica.container ~= nil
+                and pouch.replica.container:GetItemInSlot(1) or nil
+            local stored = slotitem ~= nil and slotitem.replica.stackable ~= nil
+                and slotitem.replica.stackable:StackSize() or (slotitem ~= nil and 1 or 0)
+            local count = stored + (pocketcount or 0)
+            return count >= amount, count
+        end
+        return OldHas(self, prefab, amount, checkallcontainers)
+    end
+
+end
+
+local function GetEmberStorage(inst)
+    return inst ~= nil and inst.components ~= nil and inst.components.et_ember_storage or nil
+end
+
+local function HasEmbers(inst, amount)
+    local inventory = inst ~= nil and inst.components.inventory or nil
+    return inventory ~= nil and inventory:Has("willow_ember", amount) or false
+end
+
+local function ConsumeEmbers(inst, amount)
+    local storage = GetEmberStorage(inst)
+    local count = storage ~= nil and storage:GetCount() or 0
+    local fromstorage = math.min(count, amount)
+    if fromstorage > 0 then storage:Consume(fromstorage) end
+    local left = amount - fromstorage
+    if left > 0 and inst.components.inventory ~= nil then
+        inst.components.inventory:ConsumeByName("willow_ember", left)
+    end
+end
+
+local SPELL_COST_BY_ANIM =
+{
+    fire_throw = TUNING.WILLOW_EMBER_THROW,
+    fire_burst = TUNING.WILLOW_EMBER_BURST,
+    fire_ball = TUNING.WILLOW_EMBER_BALL,
+    fire_frenzy = TUNING.WILLOW_EMBER_FRENZY,
+    lunar_fire = TUNING.WILLOW_EMBER_LUNAR,
+    shadow_fire = TUNING.WILLOW_EMBER_SHADOW,
+}
+
+local function WrapSpellItem(item)
+    if item == nil or item._et_wrapped or item.anims == nil or item.anims.idle == nil then
+        return
+    end
+    local cost = SPELL_COST_BY_ANIM[item.anims.idle.anim]
+    if cost == nil then
+        return
+    end
+    item._et_wrapped = true
+    if CFG.ETERNAL_HEART and item.anims.idle.anim == "fire_frenzy" then
+        -- Willow's spell item also caches its label at module load time.
+        item.label = string.format(
+            "永燃之心（%d余烬、%d理智）",
+            ETERNAL_HEART_START_EMBERS,
+            ETERNAL_HEART_START_SANITY)
+    end
+    local oldonselect = item.onselect
+    item.onselect = function(inst, ...)
+        inst._et_selected_spell_cost = cost
+        inst._et_selecting_spell_anim = item.anims.idle.anim
+        local result = oldonselect ~= nil and oldonselect(inst, ...) or nil
+        if CFG.ETERNAL_HEART and item.anims.idle.anim == "fire_frenzy"
+            and inst.components.spellbook ~= nil then
+            -- CASTAOE's right-click prompt reads SpellBook:GetSpellName().
+            -- Set it after the vanilla callback so cached vanilla text cannot
+            -- overwrite the Eternal Heart action name.
+            inst.components.spellbook:SetSpellName("永燃之心")
+        end
+        inst._et_selecting_spell_anim = nil
+        return result
+    end
+end
+
+local function EternalHeartSpellFn(item, doer, pos)
+    local heart = doer ~= nil and doer.components.et_eternal_heart or nil
+    if heart == nil then
+        return false
+    end
+
+    -- Casting the same spell while active is the controller-compatible toggle
+    -- off action. It intentionally has no additional resource cost.
+    if heart:IsActive() then
+        heart:Stop("manual")
+        return true
+    end
+
+    if not HasEmbers(doer, ETERNAL_HEART_START_EMBERS) then
+        return false, "NOT_ENOUGH_EMBERS"
+    end
+    if doer.components.sanity == nil or doer.components.sanity.current < ETERNAL_HEART_START_SANITY then
+        return false, "LOW_SANITY"
+    end
+
+    ConsumeEmbers(doer, ETERNAL_HEART_START_EMBERS)
+    doer.components.sanity:DoDelta(-ETERNAL_HEART_START_SANITY)
+    heart:Start()
+    return true
+end
+
+AddPrefabPostInit("willow_ember", function(inst)
+    if _G.TheWorld ~= nil and _G.TheWorld.ismastersim and inst.components.inventoryitem ~= nil then
+        local OldOnDroppedFn = inst.components.inventoryitem.ondroppedfn
+        inst.components.inventoryitem:SetOnDroppedFn(function(item, ...)
+            item:RemoveTag("et_reservoir_hold")
+            if OldOnDroppedFn ~= nil then
+                return OldOnDroppedFn(item, ...)
+            end
+        end)
+    end
+
+    local spellbook = inst.components.spellbook
+    if spellbook ~= nil then
+        local OldSetItems = spellbook.SetItems
+        function spellbook:SetItems(items)
+            if items ~= nil then
+                for _, item in ipairs(items) do
+                    WrapSpellItem(item)
+                end
+            end
+            return OldSetItems(self, items)
+        end
+        if spellbook.items ~= nil then
+            for _, item in ipairs(spellbook.items) do
+                WrapSpellItem(item)
+            end
+        end
+    end
+
+    if _G.TheWorld ~= nil and _G.TheWorld.ismastersim and inst.components.aoespell ~= nil then
+        local aoespell = inst.components.aoespell
+        local OldSetSpellFn = aoespell.SetSpellFn
+        function aoespell:SetSpellFn(fn)
+            local selectedanim = inst._et_selecting_spell_anim
+            if CFG.ETERNAL_HEART and selectedanim == "fire_frenzy" then
+                OldSetSpellFn(self, EternalHeartSpellFn)
+            elseif fn ~= nil and CFG.EMBER_STORAGE then
+                OldSetSpellFn(self, function(item, doer, pos)
+                    local cost = item._et_selected_spell_cost or 0
+                    if cost > 0 and not HasEmbers(doer, cost) then
+                        return false, "NOT_ENOUGH_EMBERS"
+                    end
+                    doer._et_consume_slot_embers_only = true
+                    local success, reason = fn(item, doer, pos)
+                    doer._et_consume_slot_embers_only = nil
+                    if success and cost > 0 then
+                        ConsumeEmbers(doer, cost)
+                    end
+                    return success, reason
+                end)
+            else
+                OldSetSpellFn(self, fn)
+            end
+        end
+    end
+
+end)
+
+--------------------------------------------------------------------------
+-- HUD special ember slot.
+
+AddClassPostConstruct("widgets/inventorybar", function(self)
+    if not CFG.EMBER_STORAGE then
+        return
+    end
+    local EmberSlot = require("widgets/etemberslot")
+
+    local function AttachSlot(invbar)
+        if invbar.owner == nil or invbar.owner.prefab ~= "willow" or invbar.toprow == nil or invbar.inv[1] == nil then
+            return
+        end
+        local classified = invbar.owner._et_ember_classified
+        local pouch = classified ~= nil and classified:IsValid() and classified._pouch:value() or nil
+        local container = pouch ~= nil and pouch.replica.container or nil
+        if container == nil then return end
+        if invbar.et_ember_slot ~= nil and invbar.et_ember_slot.inst:IsValid() then
+            invbar.et_ember_slot:RefreshTile()
+            local pos = invbar.inv[1]:GetPosition()
+            invbar.et_ember_slot:SetPosition(pos.x - 82, pos.y, pos.z)
+            return
+        end
+        invbar.et_ember_slot = invbar.toprow:AddChild(EmberSlot(invbar.owner, container))
+        invbar.et_ember_slot.top_align_tip = invbar.inv[1].top_align_tip
+        invbar.et_ember_list = { invbar.et_ember_slot }
+        local pos = invbar.inv[1]:GetPosition()
+        invbar.et_ember_slot:SetPosition(pos.x - 82, pos.y, pos.z)
+        invbar.inst:ListenForEvent("itemget", function() invbar.et_ember_slot:RefreshTile() end, pouch)
+        invbar.inst:ListenForEvent("itemlose", function() invbar.et_ember_slot:RefreshTile() end, pouch)
+
+        -- Existing saves can deliver the container's initial itemget before
+        -- this HUD widget is constructed. Recheck across the first second so
+        -- a pre-filled pouch is visible without requiring a click.
+        for _, delay in ipairs({ 0, .1, .35, 1 }) do
+            invbar.inst:DoTaskInTime(delay, function()
+                if invbar.et_ember_slot ~= nil and invbar.et_ember_slot.inst:IsValid() then
+                    invbar.et_ember_slot:RefreshTile()
+                end
+            end)
+        end
+    end
+
+    -- Include the native ember slot in directional controller navigation.
+    -- From inventory slot 1, LEFT selects it; RIGHT returns to slot 1.
+    local OldGetInventoryLists = self.GetInventoryLists
+    self.GetInventoryLists = function(invbar, same_container_only)
+        local lists = OldGetInventoryLists(invbar, same_container_only)
+        local special = invbar.et_ember_list
+        if special == nil or special[1] == nil or not special[1].inst:IsValid() then
+            return lists
+        end
+
+        if not same_container_only
+            or invbar.current_list == invbar.inv
+            or invbar.current_list == invbar.equip
+            or invbar.current_list == special then
+            if invbar.current_list == special then
+                table.insert(lists, invbar.inv)
+            else
+                table.insert(lists, special)
+            end
+        end
+        return lists
+    end
+
+    local OldRebuild = self.Rebuild
+    self.Rebuild = function(invbar, ...)
+        local result = OldRebuild(invbar, ...)
+        AttachSlot(invbar)
+        return result
+    end
+
+    if self.toprow ~= nil then
+        AttachSlot(self)
+    end
+    self.inst:ListenForEvent("et_ember_pouch_dirty", function() AttachSlot(self) end, self.owner)
+end)
+
+--------------------------------------------------------------------------
+-- Damage attribution and one-second Lunar Fire ticks.
+
+local Combat = require("components/combat")
+local function ApplyEternalBurn(target, owner, source)
+    if not CFG.ETERNAL_HEART
+        or target == nil
+        or not target:IsValid()
+        or target.components.health == nil
+        or target.components.health:IsDead()
+        or owner == nil
+        or owner.components.et_eternal_heart == nil
+        or not owner.components.et_eternal_heart:IsActive() then
+        return
+    end
+    if target.components.et_eternal_burn == nil then
+        target:AddComponent("et_eternal_burn")
+    end
+    target.components.et_eternal_burn:Start(owner, source)
+end
+
+local function ResolveEternalHeartOwner(source, doer)
+    local candidate = doer ~= nil and doer.prefab == "willow" and doer
+        or source ~= nil and source.prefab == "willow" and source
+        or source ~= nil and source.prefab == "bernie_big" and source.bernieleader
+        or nil
+    return candidate ~= nil
+        and candidate.components.et_eternal_heart ~= nil
+        and candidate.components.et_eternal_heart:IsActive()
+        and candidate
+        or nil
+end
+
+local Burnable = require("components/burnable")
+if CFG.ETERNAL_HEART and not Burnable._et_eternal_heart_patched then
+    Burnable._et_eternal_heart_patched = true
+    local OldIgnite = Burnable.Ignite
+    local OldExtinguish = Burnable.Extinguish
+    local OldLongUpdate = Burnable.LongUpdate
+
+    function Burnable:Ignite(immediate, source, doer)
+        local result = OldIgnite(self, immediate, source, doer)
+        local owner = ResolveEternalHeartOwner(source, doer)
+        if owner ~= nil then
+            ApplyEternalBurn(self.inst, owner, source or owner)
+        end
+        return result
+    end
+
+    function Burnable:Extinguish(...)
+        local eternal = self.inst.components.et_eternal_burn
+        if eternal ~= nil and eternal:IsOwnerActive() then
+            return
+        end
+        return OldExtinguish(self, ...)
+    end
+
+    function Burnable:LongUpdate(dt)
+        local eternal = self.inst.components.et_eternal_burn
+        if eternal ~= nil and eternal:IsOwnerActive() then
+            self:ExtendBurning()
+            return
+        end
+        return OldLongUpdate(self, dt)
+    end
+end
+
+if not Combat._et_willow_spell_patched then
+    Combat._et_willow_spell_patched = true
+    local OldDoAttack = Combat.DoAttack
+    function Combat:DoAttack(target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
+        if (CFG.SPELL_KILL_EMBERS or CFG.LUNAR_FIRE_DAMAGE) and self.inst.prefab == "willow" and target ~= nil and weapon ~= nil then
+            if weapon.prefab == "flamethrower_fx" or weapon:HasTag("willow_shadow_flame") then
+                target._et_ember_spell_source = self.inst
+                target._embersource = self.inst
+            end
+            if CFG.LUNAR_FIRE_DAMAGE and weapon.prefab == "flamethrower_fx" then
+                target._et_lunar_hit_times = target._et_lunar_hit_times or {}
+                local last = target._et_lunar_hit_times[self.inst.GUID]
+                local now = GetTime()
+                if last ~= nil and now - last < 1 then
+                    return false
+                end
+                target._et_lunar_hit_times[self.inst.GUID] = now
+                if CFG.ETERNAL_HEART
+                    and self.inst.components.et_eternal_heart ~= nil
+                    and self.inst.components.et_eternal_heart:IsActive()
+                    and target.components.freezable ~= nil then
+                    target.components.freezable:AddColdness(TUNING.ETERNAL_HEART_LUNAR_COLDNESS)
+                end
+            end
+        end
+        return OldDoAttack(self, target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
+    end
+end
+
+AddPrefabPostInit("willow_shadow_flame", function(inst)
+    if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
+        return
+    end
+    if CFG.SHADOW_FIRE_DAMAGE and inst.components.weapon ~= nil then
+        inst.components.weapon:SetDamage(SHADOW_FIRE_DAMAGE)
+    end
+    if CFG.SHADOW_FIRE_DAMAGE and inst.components.planardamage ~= nil then
+        inst.components.planardamage:SetBaseDamage(SHADOW_FIRE_PLANAR_DAMAGE)
+    end
+    if CFG.ETERNAL_HEART and inst.settarget ~= nil then
+        local OldSetTarget = inst.settarget
+        inst.settarget = function(flame, target, life, source)
+            local result = OldSetTarget(flame, target, life, source)
+            local heart = source ~= nil and source.components.et_eternal_heart or nil
+            if heart ~= nil and heart:IsActive() then
+                heart:RegisterShadowFlame(flame)
+            end
+            return result
+        end
+    end
+end)
+
+--------------------------------------------------------------------------
+-- Ember quantities, spell kills, and automatic attraction.
+
+local embercommon = require("prefabs/willow_ember_common")
+if CFG.EMBER_DROPS then
+    embercommon.GetNumEmbers = function(victim)
+        return (victim:HasTag("epic") and math.random(EMBER_DROP_BOSS_MIN, EMBER_DROP_BOSS_MAX))
+            or (victim:HasTag("largecreature") and EMBER_DROP_LARGE)
+            or EMBER_DROP_NORMAL
+    end
+end
+
+if CFG.SPELL_KILL_EMBERS or CFG.EMBER_ATTRACTION then
+embercommon.SpawnEmberAt = function(x, y, z, victim, marksource)
+    local ember = SpawnPrefab("willow_ember")
+    if ember == nil then
+        return
+    end
+    if marksource then
+        ember._embersource = victim ~= nil and victim._embersource or nil
+    end
+    if victim ~= nil then
+        local owner = victim._et_ember_spell_source or victim._embersource
+        if owner ~= nil and owner.prefab == "willow" then
+            ember._et_absorb_owner = owner
+        end
+    end
+    ember.Transform:SetPosition(x, y, z)
+end
+end
+
+local EMBER_CREATURE_TAGS = { "animal", "character", "largecreature", "monster", "smallcreature" }
+
+local function IsValidEmberOwner(player)
+    return player ~= nil
+        and player:IsValid()
+        and player.prefab == "willow"
+        and not player:HasTag("playerghost")
+        and player.components.health ~= nil
+        and not player.components.health:IsDead()
+        and (player.components.et_ember_storage ~= nil or player.components.inventory ~= nil)
+        and player.components.skilltreeupdater ~= nil
+        and player.components.skilltreeupdater:IsActivated("willow_embers")
+end
+
+local function FindNearestWillow(inst)
+    local x, y, z = inst.Transform:GetWorldPosition()
+    local best, bestdsq
+    for _, player in ipairs(AllPlayers) do
+        if IsValidEmberOwner(player) then
+            local dsq = player:GetDistanceSqToPoint(x, y, z)
+            if dsq <= EMBER_ABSORB_RANGE * EMBER_ABSORB_RANGE and (bestdsq == nil or dsq < bestdsq) then
+                best = player
+                bestdsq = dsq
+            end
+        end
+    end
+    return best
+end
+
+local function StartEmberAttraction(inst)
+    if not inst:IsValid() then
+        return
+    end
+    if inst.components.inventoryitem ~= nil and inst.components.inventoryitem:IsHeld() then
+        return
+    end
+
+    local owner = IsValidEmberOwner(inst._et_absorb_owner) and inst._et_absorb_owner or FindNearestWillow(inst)
+    if owner == nil then
+        inst:DoTaskInTime(.5, StartEmberAttraction)
+        return
+    end
+
+    inst._et_attract_task = inst:DoPeriodicTask(.05, function()
+        if not inst:IsValid() then
+            return
+        end
+        if not IsValidEmberOwner(owner) then
+            inst._et_attract_task:Cancel()
+            inst._et_attract_task = nil
+            inst:DoTaskInTime(.5, StartEmberAttraction)
+            return
+        end
+        if inst.components.inventoryitem ~= nil and inst.components.inventoryitem:IsHeld() then
+            inst._et_attract_task:Cancel()
+            inst._et_attract_task = nil
+            return
+        end
+
+        local x, y, z = inst.Transform:GetWorldPosition()
+        local ox, oy, oz = owner.Transform:GetWorldPosition()
+        local dx, dz = ox - x, oz - z
+        local dsq = dx * dx + dz * dz
+        if dsq <= 1 then
+            local storage = CFG.EMBER_STORAGE and owner.components.et_ember_storage or nil
+            if storage ~= nil then
+                inst._et_attract_task:Cancel()
+                inst._et_attract_task = nil
+                if not storage:GiveItem(inst) and inst:IsValid() then
+                    inst:DoTaskInTime(.5, StartEmberAttraction)
+                end
+            else
+                -- Without the dedicated reservoir, attraction remains useful:
+                -- hand the real ember item to Willow's normal inventory. The
+                -- base inventory component drops leftovers back to the ground
+                -- when a controller player has no available slot.
+                inst._et_attract_task:Cancel()
+                inst._et_attract_task = nil
+                owner.components.inventory:GiveItem(inst)
+                if inst:IsValid() and (inst.components.inventoryitem == nil
+                    or not inst.components.inventoryitem:IsHeld()) then
+                    inst:DoTaskInTime(.5, StartEmberAttraction)
+                end
+            end
+            return
+        end
+        local dist = math.sqrt(dsq)
+        local step = math.min(dist, .9)
+        inst.Transform:SetPosition(x + dx / dist * step, y, z + dz / dist * step)
+    end)
+end
+
+AddPrefabPostInit("willow_ember", function(inst)
+    if CFG.EMBER_ATTRACTION and _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
+        inst:DoTaskInTime(.35, StartEmberAttraction)
+    end
+end)
+
+--------------------------------------------------------------------------
+-- Lighter and Bernie durability.
+
+local Fueled = require("components/fueled")
+local BaseFueledDoDelta = Fueled.DoDelta
+local LIGHTER_FUEL_FLOOR_PERCENT = .001
+
+local function IsCarriedByWillow(inst)
+    local item = inst.components.inventoryitem
+    local owner = item ~= nil and item:GetGrandOwner() or nil
+    return owner ~= nil and owner.prefab == "willow" and not owner:HasTag("playerghost")
+end
+
+local function OnLighterFuelPercentChanged(inst, data)
+    if inst:HasTag("et_lighter_empty")
+        and data ~= nil
+        and data.percent ~= nil
+        and data.percent > 0.00001 then
+        inst:RemoveTag("et_lighter_empty")
+    end
+end
+
+local function ReturnLighterToInventory(inst, owner)
+    local inventory = owner ~= nil and owner.components.inventory or nil
+    local equippable = inst.components.equippable
+    if inventory == nil or equippable == nil or not equippable:IsEquipped() then
+        return
+    end
+
+    local preferred_slot = inst.prevslot
+    local item = inventory:Unequip(equippable.equipslot)
+    if item ~= nil and item:IsValid() then
+        -- Unequip only clears the equipment slot; it does not put the entity
+        -- back into itemslots. GiveItem restores it to its previous slot when
+        -- possible, otherwise the inventory chooses another valid slot.
+        inventory:GiveItem(item, preferred_slot, owner:GetPosition())
+    end
+end
+
+local function EnterEmptyLighterState(inst)
+    local fueled = inst.components.fueled
+    if fueled == nil then
+        return
+    end
+    fueled.currentfuel = math.max(fueled.currentfuel, fueled.maxfuel * LIGHTER_FUEL_FLOOR_PERCENT)
+    fueled:StopConsuming()
+    inst:AddTag("et_lighter_empty")
+    if inst.components.burnable ~= nil then
+        inst.components.burnable:Extinguish()
+    end
+    local equippable = inst.components.equippable
+    if equippable ~= nil and equippable:IsEquipped() then
+        local owner = inst.components.inventoryitem ~= nil and inst.components.inventoryitem:GetGrandOwner() or nil
+        ReturnLighterToInventory(inst, owner)
+    end
+end
+
+local function SafeLighterDoDelta(self, amount, doer)
+    if amount ~= nil and amount < 0 and self.maxfuel > 0 then
+        local floor = self.maxfuel * LIGHTER_FUEL_FLOOR_PERCENT
+        if self.currentfuel + amount <= floor then
+            amount = floor - self.currentfuel
+        end
+    end
+
+    local result = BaseFueledDoDelta(self, amount, doer)
+    if self.currentfuel <= self.maxfuel * LIGHTER_FUEL_FLOOR_PERCENT * 1.001 then
+        EnterEmptyLighterState(self.inst)
+    end
+    return result
+end
+
+AddPrefabPostInit("lighter", function(inst)
+    if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
+        return
+    end
+    local fueled = inst.components.fueled
+    if fueled == nil then
+        return
+    end
+
+    inst:ListenForEvent("percentusedchange", OnLighterFuelPercentChanged)
+
+    if CFG.LIGHTER_INDESTRUCTIBLE then
+    fueled.DoDelta = SafeLighterDoDelta
+    fueled:SetDepletedFn(function() end)
+    fueled:SetSectionCallback(function(newsection, oldsection, item)
+        if newsection <= 0 then
+            -- Fueled:DoDelta checks currentfuel again immediately after this
+            -- callback and may call a deletion callback installed by another
+            -- mod. Keep a tiny non-zero floor so that removal is impossible,
+            -- while the tag below still treats the lighter as empty.
+            EnterEmptyLighterState(item)
+        else
+            item:RemoveTag("et_lighter_empty")
+        end
+      end)
+
+      if inst.components.equippable ~= nil then
+        local equippable = inst.components.equippable
+        local oldequip = equippable.onequipfn
+        equippable:SetOnEquip(function(item, owner)
+            if item:HasTag("et_lighter_empty") or item.components.fueled:IsEmpty() then
+                item:DoTaskInTime(0, function()
+                    if item:IsValid() and owner:IsValid() and owner.components.inventory ~= nil then
+                        ReturnLighterToInventory(item, owner)
+                    end
+                end)
+                return
+            end
+            if oldequip ~= nil then
+                oldequip(item, owner)
+            end
+        end)
+      end
+    end
+
+    if CFG.LIGHTER_REGEN then inst:DoPeriodicTask(1, function(item)
+        local equippable = item.components.equippable
+        if IsCarriedByWillow(item) and (equippable == nil or not equippable:IsEquipped()) and not item.components.fueled:IsFull() then
+            item.components.fueled:DoDelta(item.components.fueled.maxfuel / LIGHTER_REGEN_SECONDS)
+        end
+    end) end
+end)
+
+AddPrefabPostInit("bernie_inactive", function(inst)
+    if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
+        return
+    end
+    if not (CFG.BERNIE_INDESTRUCTIBLE or CFG.BERNIE_REGEN_ITEM) then
+        return
+    end
+    inst:DoPeriodicTask(1, function(item)
+        if CFG.BERNIE_INDESTRUCTIBLE and item._decaytask ~= nil then
+            item._decaytask:Cancel()
+            item._decaytask = nil
+        end
+        local equippable = item.components.equippable
+        if CFG.BERNIE_REGEN_ITEM and IsCarriedByWillow(item) and (equippable == nil or not equippable:IsEquipped()) and not item.components.fueled:IsFull() then
+            item.components.fueled:DoDelta(item.components.fueled.maxfuel / BERNIE_REGEN_SECONDS)
+        end
+    end)
+end)
+
+--------------------------------------------------------------------------
+-- Allegiance normalization and percentage Bernie regeneration.
+
+local function HasSkill(updater, name)
+    return updater ~= nil and updater:IsActivated(name)
+end
+
+local function RefreshPlayerAlignment(inst)
+    if not CFG.DUAL_ALIGNMENT or _G.TheWorld == nil or not _G.TheWorld.ismastersim or inst.components.skilltreeupdater == nil then
+        return
+    end
+    local updater = inst.components.skilltreeupdater
+    local shadow = HasSkill(updater, "willow_allegiance_shadow_fire") or HasSkill(updater, "willow_allegiance_shadow_bernie")
+    local lunar = HasSkill(updater, "willow_allegiance_lunar_fire") or HasSkill(updater, "willow_allegiance_lunar_bernie")
+    local resist = inst.components.damagetyperesist
+    local bonus = inst.components.damagetypebonus
+
+    inst:RemoveTag("player_shadow_aligned")
+    inst:RemoveTag("player_lunar_aligned")
+    if resist ~= nil then
+        resist:RemoveResist("shadow_aligned", inst, "willow_allegiance_shadow")
+        resist:RemoveResist("lunar_aligned", inst, "willow_allegiance_lunar")
+    end
+    if bonus ~= nil then
+        bonus:RemoveBonus("lunar_aligned", inst, "willow_allegiance_shadow")
+        bonus:RemoveBonus("shadow_aligned", inst, "willow_allegiance_lunar")
+        bonus:RemoveBonus("lunar_aligned", inst, "et_dual_shadow")
+        bonus:RemoveBonus("shadow_aligned", inst, "et_dual_lunar")
+    end
+
+    if shadow and lunar then
+        if bonus ~= nil then
+            bonus:AddBonus("lunar_aligned", inst, 1.1, "et_dual_shadow")
+            bonus:AddBonus("shadow_aligned", inst, 1.1, "et_dual_lunar")
+        end
+    elseif shadow then
+        inst:AddTag("player_shadow_aligned")
+        if resist ~= nil then
+            resist:AddResist("shadow_aligned", inst, 0.9, "willow_allegiance_shadow")
+        end
+        if bonus ~= nil then
+            bonus:AddBonus("lunar_aligned", inst, 1.1, "willow_allegiance_shadow")
+        end
+    elseif lunar then
+        inst:AddTag("player_lunar_aligned")
+        if resist ~= nil then
+            resist:AddResist("lunar_aligned", inst, 0.9, "willow_allegiance_lunar")
+        end
+        if bonus ~= nil then
+            bonus:AddBonus("shadow_aligned", inst, 1.1, "willow_allegiance_lunar")
+        end
+    end
+end
+
+local function RefreshDualBernie(inst)
+    if not CFG.DUAL_ALIGNMENT then
+        return
+    end
+    local leader = inst.bernieleader
+    if leader == nil or leader.components.skilltreeupdater == nil then
+        return
+    end
+    local updater = leader.components.skilltreeupdater
+    local shadow = HasSkill(updater, "willow_allegiance_shadow_bernie")
+    local lunar = HasSkill(updater, "willow_allegiance_lunar_bernie")
+    local bonus = inst.components.damagetypebonus
+    if bonus ~= nil then
+        bonus:RemoveBonus("lunar_aligned", inst, "et_dual_shadow")
+        bonus:RemoveBonus("shadow_aligned", inst, "et_dual_lunar")
+    end
+    if not (shadow and lunar) then
+        return
+    end
+
+    inst:RemoveTag("shadow_aligned")
+    inst:RemoveTag("lunar_aligned")
+    local resist = inst.components.damagetyperesist
+    if resist ~= nil then
+        resist:RemoveResist("shadow_aligned", inst, "willow_allegiance_shadow")
+        resist:RemoveResist("lunar_aligned", inst, "willow_allegiance_lunar")
+    end
+    if bonus ~= nil then
+        bonus:RemoveBonus("lunar_aligned", inst, "willow_allegiance_shadow")
+        bonus:RemoveBonus("shadow_aligned", inst, "willow_allegiance_lunar")
+        bonus:AddBonus("lunar_aligned", inst, 1.1, "et_dual_shadow")
+        bonus:AddBonus("shadow_aligned", inst, 1.1, "et_dual_lunar")
+    end
+    if inst.components.planarentity == nil then
+        inst:AddComponent("planarentity")
+    end
+    if inst.components.planardamage == nil then
+        inst:AddComponent("planardamage")
+    end
+    if inst.components.planardefense == nil then
+        inst:AddComponent("planardefense")
+    end
+    inst.components.planardamage:SetBaseDamage(5)
+    inst.components.planardefense:SetBaseDefense(15)
+    if inst.current_allegiance ~= nil and inst.current_allegiance:value() == 0 then
+        -- Zero tells the original state machine to shrink and re-transform. Keep
+        -- Shadow as the stable presentation state while applying both bonuses.
+        inst.current_allegiance:set(BERNIEALLEGIANCE.SHADOW)
+    end
+end
+
+AddPrefabPostInit("bernie_big", function(inst)
+    if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
+        return
+    end
+    if CFG.ETERNAL_HEART then
+        inst:ListenForEvent("onhitother", function(bernie, data)
+            local owner = bernie.bernieleader
+            local target = data ~= nil and data.target or nil
+            if owner ~= nil and target ~= nil then
+                ApplyEternalBurn(target, owner, bernie)
+            end
+        end)
+    end
+    local oldleaderchanged = inst.onLeaderChanged
+    if oldleaderchanged ~= nil then
+        inst.onLeaderChanged = function(bernie, leader)
+            oldleaderchanged(bernie, leader)
+            if leader ~= nil then
+                bernie._et_willow_owner = leader
+            end
+            if CFG.BERNIE_HEAL and leader ~= nil and bernie.components.health ~= nil then
+                local updater = leader.components.skilltreeupdater
+                bernie.components.health:StopRegen()
+                if HasSkill(updater, "willow_bernieregen_2") then
+                    bernie.components.health:StartRegen(bernie.components.health.maxhealth * BERNIE_HEAL_2, 1)
+                elseif HasSkill(updater, "willow_bernieregen_1") then
+                    bernie.components.health:StartRegen(bernie.components.health.maxhealth * BERNIE_HEAL_1, 1)
+                end
+            end
+            RefreshDualBernie(bernie)
+            if CFG.ETERNAL_HEART and leader ~= nil
+                and leader.components.et_eternal_heart ~= nil
+                and leader.components.et_eternal_heart:IsActive() then
+                leader.components.et_eternal_heart:ApplyBernieBoost(bernie)
+            end
+        end
+    end
+
+    -- Preserve the original owner's ability to soothe Bernie even if the
+    -- brain has temporarily released its active follow target.
+    local activatable = inst.components.activatable
+    if activatable ~= nil then
+        local OldCanActivate = activatable.CanActivateFn
+        activatable.CanActivateFn = function(bernie, doer)
+            if doer ~= nil and doer == bernie._et_willow_owner then
+                return true
+            end
+            return OldCanActivate ~= nil and OldCanActivate(bernie, doer) or false
+        end
+    end
+end)
+
+local function OnWillowEntityDeath(inst, data)
+    if not CFG.SPELL_KILL_EMBERS then
+        return
+    end
+    local victim = data ~= nil and data.inst or nil
+    if victim == nil or not victim:IsValid() or victim._et_ember_spell_source ~= inst or victim.noembertask ~= nil then
+        return
+    end
+    if inst.components.skilltreeupdater == nil or not inst.components.skilltreeupdater:IsActivated("willow_embers") then
+        return
+    end
+    if victim:HasTag("noember") or not victim:HasOneOfTags(EMBER_CREATURE_TAGS) then
+        return
+    end
+    victim.noembertask = victim:DoTaskInTime(5, function(target) target.noembertask = nil end)
+    victim._embersource = inst
+    embercommon.SpawnEmbersAt(victim, embercommon.GetNumEmbers(victim))
+end
+
+AddPlayerPostInit(function(inst)
+    if inst.prefab ~= "willow" then
+        return
+    end
+
+    if _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
+        -- Keep this shim for old saves; it has no OnSave data of its own.
+        if inst.components.et_ember_reservoir == nil then
+            inst:AddComponent("et_ember_reservoir")
+        end
+        if CFG.ETERNAL_HEART and inst.components.et_eternal_heart == nil then
+            inst:AddComponent("et_eternal_heart")
+        end
+        inst._et_ember_storage_disabled = not CFG.EMBER_STORAGE
+        if inst.components.et_ember_storage == nil then
+            inst:AddComponent("et_ember_storage")
+        end
+        if CFG.DUAL_ALIGNMENT then
+            inst:ListenForEvent("onactivateskill_server", function()
+                inst:DoTaskInTime(0, RefreshPlayerAlignment)
+            end)
+            inst:ListenForEvent("ondeactivateskill_server", function()
+                inst:DoTaskInTime(0, RefreshPlayerAlignment)
+            end)
+            inst:DoTaskInTime(1, RefreshPlayerAlignment)
+        end
+        if CFG.SPELL_KILL_EMBERS then
+            inst:ListenForEvent("entity_death", function(src, data)
+                OnWillowEntityDeath(inst, data)
+            end, _G.TheWorld)
+        end
+        if CFG.ETERNAL_HEART then
+            inst:ListenForEvent("onhitother", function(willow, data)
+                local weapon = data ~= nil and data.weapon or nil
+                local target = data ~= nil and data.target or nil
+                if target ~= nil and weapon ~= nil
+                    and (weapon.prefab == "flamethrower_fx" or weapon:HasTag("willow_shadow_flame")) then
+                    ApplyEternalBurn(target, willow, willow)
+                end
+            end)
+        end
+    end
+end)
