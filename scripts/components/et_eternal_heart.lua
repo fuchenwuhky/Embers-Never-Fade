@@ -143,7 +143,12 @@ function EternalHeart:BeginSpellLock(spellname)
         end
         -- Vanilla starts cooldown before StartChanneling. If channel start
         -- loses a same-frame race, stopchannelcast is never emitted.
-        self.lunarendtask = self.inst:DoTaskInTime(6, function()
+        -- The configurable lunar stream can last up to ten seconds.  Keep the
+        -- fallback beyond its real duration; a fixed six-second timeout would
+        -- unlock recasting while a long stream was still active.
+        self.lunarendtask = self.inst:DoTaskInTime(
+            (TUNING.WILLOW_LUNAR_FIRE_TIME or 5) + 1,
+            function()
             self.lunarendtask = nil
             if self.spelllocks.lunar_fire then
                 self:EndSpellLock("lunar_fire")
@@ -269,6 +274,7 @@ function EternalHeart:MaintainBernieFire(bernie, data)
     if bernie:HasTag("canlight") then
         bernie:PushEvent("onlighterlight")
         if bernie.fire_thorns_task ~= nil then
+            data.startedvanillafire = true
             data.nextfirerefresh = GetTime() + 10
             return
         end
@@ -292,6 +298,7 @@ function EternalHeart:MaintainBernieFire(bernie, data)
         bernie:AddComponent("damagereflect")
         bernie.components.damagereflect:SetDefaultDamage(
             TUNING.ETERNAL_HEART_BERNIE_REFLECT or TUNING.BERNIE_BURNING_REFLECT_DAMAGE)
+        data.addedreflect = true
     end
     bernie:RemoveTag("canlight")
     data.customfire = true
@@ -301,7 +308,13 @@ function EternalHeart:ApplyBernieBoost(bernie)
     if not Enabled("ETERNAL_HEART_BERNIE_ENABLED") or bernie == nil or not bernie:IsValid() or self.boostedbernies[bernie] ~= nil then
         return
     end
-    local data = {}
+    local data = {
+        -- Do not destroy a vanilla Burning Bernie state which was already
+        -- active before Eternal Heart took temporary control of it.
+        hadfiretask = bernie.fire_thorns_task ~= nil,
+        hadreflect = bernie.components.damagereflect ~= nil,
+        hadcanlight = bernie:HasTag("canlight"),
+    }
     self.boostedbernies[bernie] = data
     if bernie.components.combat ~= nil then
         bernie.components.combat.externaldamagemultipliers:SetModifier(
@@ -360,20 +373,27 @@ function EternalHeart:RemoveBernieBoost(bernie, data)
     -- Eternal Heart repeatedly refreshes Bernie's vanilla 20-second fire.
     -- End that same vanilla state when the mode ends instead of leaving a
     -- refreshed timer burning after the owner has returned to normal.
-    if bernie.fire_thorns_task ~= nil then
+    if data.startedvanillafire and not data.hadfiretask and bernie.fire_thorns_task ~= nil then
         bernie.fire_thorns_task:Cancel()
         bernie.fire_thorns_task = nil
     end
-    if bernie.fire_fx ~= nil and bernie.fire_fx:IsValid()
+    if (data.customfire or data.startedvanillafire and not data.hadfiretask)
+        and bernie.fire_fx ~= nil and bernie.fire_fx:IsValid()
         and bernie.fire_fx.EndBernieFire ~= nil then
         bernie.fire_fx:EndBernieFire()
+        bernie.fire_fx = nil
     end
-    bernie.fire_fx = nil
-    if bernie.components.damagereflect ~= nil then
+    if (data.addedreflect or data.startedvanillafire and not data.hadreflect)
+        and bernie.components.damagereflect ~= nil then
         bernie:RemoveComponent("damagereflect")
     end
     local updater = self.inst.components.skilltreeupdater
-    if updater ~= nil and updater:IsActivated("willow_burnignbernie") then
+    if data.hadfiretask then
+        -- The original timer was refreshed while the mode was active. Leave
+        -- that native state to expire through Klei's own cleanup callback.
+    elseif updater ~= nil and updater:IsActivated("willow_burnignbernie") then
+        bernie:AddTag("canlight")
+    elseif data.hadcanlight then
         bernie:AddTag("canlight")
     else
         bernie:RemoveTag("canlight")

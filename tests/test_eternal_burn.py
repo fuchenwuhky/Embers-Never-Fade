@@ -109,3 +109,18 @@ def test_fireimmune_fallback_pushes_ignite_and_fire_damage_state():
     assert target.components.health.lastinstant is False
     burn.Stop(burn)
     assert target.tags["et_eternal_fire_fallback"] is None
+    assert target.tags["fire"] is None
+    assert target.events[2] == "onextinguish"
+
+
+def test_fallback_preserves_an_existing_foreign_fire_state():
+    lua, cls = load_component()
+    owner = lua.globals().make_owner(True)
+    target = lua.globals().make_target(True)
+    target.tags["fire"] = True
+    burn = cls(target)
+    burn.Start(burn, owner, owner)
+    assert len(target.events) == 0
+    burn.Stop(burn)
+    assert target.tags["fire"] is True
+    assert len(target.events) == 0

@@ -50,7 +50,9 @@ function EternalBurn:StartFallback()
         self.hadfiretag = self.inst:HasTag("fire")
         self.inst:AddTag("et_eternal_fire_fallback")
         self.inst:AddTag("fire")
-        self.inst:PushEvent("onignite", { source = self.source, doer = self.owner })
+        if not self.hadfiretag then
+            self.inst:PushEvent("onignite", { source = self.source, doer = self.owner })
+        end
     end
     if self.fallbackfx == nil or not self.fallbackfx:IsValid() then
         self.fallbackfx = SpawnPrefab("fire")
@@ -112,11 +114,11 @@ function EternalBurn:Stop()
     end
     self.fallbackfx = nil
     self.inst:RemoveTag("et_eternal_fire_fallback")
-    if self.fallback then
-        self.inst:PushEvent("onextinguish")
-    end
     if not self.hadfiretag then
         self.inst:RemoveTag("fire")
+        if self.fallback then
+            self.inst:PushEvent("onextinguish")
+        end
     end
     self.hadfiretag = false
     local burnable = self.inst.components.burnable

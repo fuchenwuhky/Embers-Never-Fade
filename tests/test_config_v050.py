@@ -59,6 +59,25 @@ def test_master_switches_are_independent():
     assert cfg.flags.ETERNAL_BURN is True
 
 
+def test_legacy_lighter_level_is_still_loaded():
+    for mode in ("vanilla", "enhanced", "bright"):
+        cfg = load_config({"lighter_brightness_level": mode})
+        assert cfg["values"].LIGHTER_LEGACY_MODE == mode
+
+
+def test_compatibility_fixes_remain_wired():
+    main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
+    heart = (ROOT / "scripts/components/et_eternal_heart.lua").read_text(encoding="utf-8")
+    assert "OldValidateCharacterData, self, characterprefab, activatedskills, skillxp" in main
+    assert "TUNING.EMBER_STAR_DURATION = 480 * V.EMBER_STAR_DAYS" in main
+    assert 'inst:ListenForEvent("ondropped"' in main
+    assert "V.BERNIE_PLANAR_DAMAGE" in main
+    assert "hadfiretask = bernie.fire_thorns_task ~= nil" in heart
+    assert "data.addedreflect" in heart
+    assert 'snared = "pin"' in main
+    assert "needs_leader_compat" in main
+
+
 def test_modinfo_contains_all_seven_sections_and_new_keys():
     text = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
     for section in ("技能树与薇洛属性", "打火机", "伯尼", "火焰与法术", "余烬", "永燃之心：消耗与本体", "永燃之心：伯尼与特效"):

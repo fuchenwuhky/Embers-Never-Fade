@@ -59,6 +59,9 @@ function M.Load(get)
         LIGHTER_RADIUS_2 = number("lighter_radius_2", 6, 4, 7),
         LIGHTER_INTENSITY = number("lighter_intensity", .9, .75, .95),
         LIGHTER_FALLOFF = number("lighter_falloff", .25, .2, .5),
+        -- Removed from the 0.5.0 UI, but still read so existing 0.4.1
+        -- modoverrides keep their vanilla/enhanced/bright rendering choice.
+        LIGHTER_LEGACY_MODE = get("lighter_brightness_level"),
         LIGHTER_CONSUMPTION_1 = number("lighter_consumption_1", .84, .5, .84),
         LIGHTER_CONSUMPTION_2 = number("lighter_consumption_2", .68, .35, .68),
         LIGHTER_CONSUMPTION_3 = number("lighter_consumption_3", .5, .25, .5),

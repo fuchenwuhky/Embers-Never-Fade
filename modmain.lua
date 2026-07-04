@@ -193,7 +193,8 @@ end
 -- handled by et_eternal_heart; these are the remaining SG-driven reactions.
 if CFG.ETERNAL_HEART then
     local ETERNAL_HEART_CONTROL_EVENTS = {
-        attacked = "hit", knockback = "hit", snared = "hit", startled = "hit", repelled = "hit",
+        attacked = "hit", knockback = "hit", startled = "hit", repelled = "hit",
+        snared = "pin",
         knockedout = "sleep", freeze = "freeze", pinned = "pin",
     }
     local function BlocksControl(kind)
@@ -277,7 +278,9 @@ if CFG.SPELL_COSTS then
     TUNING.WILLOW_EMBER_BURST, TUNING.WILLOW_EMBER_BALL = V.SPELL_COST_BURST, V.SPELL_COST_BALL
     TUNING.WILLOW_EMBER_LUNAR, TUNING.WILLOW_EMBER_SHADOW = V.SPELL_COST_LUNAR, V.SPELL_COST_SHADOW
 end
-if CFG.FIREBALL_SAFE then TUNING.EMBER_STAR_DURATION = 480 * V.EMBER_STAR_DAYS end
+-- Ember-star lifetime is a separate numeric setting.  It must not silently
+-- stop working when the unrelated safe-burning switch is disabled.
+TUNING.EMBER_STAR_DURATION = 480 * V.EMBER_STAR_DAYS
 if CFG.LIGHTER_BRIGHTNESS then
     -- Keep the replicated skill tiers exactly vanilla. Values above tier 4
     -- either exceed the original lookup tables or reveal the square boundary
@@ -333,16 +336,21 @@ if CFG.LIGHTER_BRIGHTNESS then
         -- replicated value so host and remote clients agree.
         tier = inst._lightrange:value()
         local supplemental = EnsureSupplementalLighterLight(inst)
-        local enhanced = tier >= 3
+        local legacy_mode = V.LIGHTER_LEGACY_MODE
+        local enhanced = legacy_mode ~= "vanilla" and tier >= 3
         if supplemental ~= nil and enhanced then
             local tier2 = tier >= 4
             -- Forest fires use a low falloff (.2) and radius up to 7. This is
             -- what gives them a broad natural circle. Disable the lighter's
             -- concentrated .75/.9 light entirely so no square core remains.
             inst._light.Light:Enable(false)
-            supplemental.Light:SetRadius(tier2 and V.LIGHTER_RADIUS_2 or V.LIGHTER_RADIUS_1)
-            supplemental.Light:SetFalloff(V.LIGHTER_FALLOFF)
-            supplemental.Light:SetIntensity(V.LIGHTER_INTENSITY)
+            supplemental.Light:SetRadius(legacy_mode == "bright"
+                and (tier2 and 7 or 6)
+                or (tier2 and V.LIGHTER_RADIUS_2 or V.LIGHTER_RADIUS_1))
+            supplemental.Light:SetFalloff(legacy_mode == "bright"
+                and (tier2 and .2 or .25)
+                or V.LIGHTER_FALLOFF)
+            supplemental.Light:SetIntensity(legacy_mode ~= nil and .9 or V.LIGHTER_INTENSITY)
             supplemental.Light:SetColour(255 / 255, 190 / 255, 121 / 255)
             supplemental.Light:Enable(true)
         else
@@ -461,7 +469,8 @@ if CFG.SKILL_POINTS and not SkillTreeData._et_willow_patched then
     local OldValidateCharacterData = SkillTreeData.ValidateCharacterData
     function SkillTreeData:ValidateCharacterData(characterprefab, activatedskills, skillxp)
         if characterprefab == "willow" then
-            if activatedskills == nil or _G.table.count(activatedskills) > SKILL_POINT_LIMIT then
+            if activatedskills == nil or skillxp == nil or skillxp < 0
+                or _G.table.count(activatedskills) > SKILL_POINT_LIMIT then
                 return false
             end
             local defs = skilltreedefs.SKILLTREE_DEFS.willow
@@ -474,7 +483,19 @@ if CFG.SKILL_POINTS and not SkillTreeData._et_willow_patched then
                     return false
                 end
             end
-            return true
+
+            -- Keep Klei's dependency validation (must_have_one_of/all_of) and
+            -- any validation another mod installed before us.  Only replace
+            -- the XP-derived point cap for this call, since Willow's extra
+            -- points intentionally exceed the vanilla 15-point XP table.
+            local previous = _G.rawget(self, "GetPointsForSkillXP")
+            self.GetPointsForSkillXP = function() return SKILL_POINT_LIMIT end
+            local ok, result = _G.pcall(OldValidateCharacterData, self, characterprefab, activatedskills, skillxp)
+            self.GetPointsForSkillXP = previous
+            if not ok then
+                _G.error(result)
+            end
+            return result
         end
         return OldValidateCharacterData(self, characterprefab, activatedskills, skillxp)
     end
@@ -1008,8 +1029,22 @@ local function FindNearestWillow(inst)
     return best
 end
 
-local function StartEmberAttraction(inst)
+local StartEmberAttraction
+local function QueueEmberAttraction(inst, delay)
+    if not inst:IsValid() or inst._et_attract_task ~= nil or inst._et_attract_retry_task ~= nil then
+        return
+    end
+    inst._et_attract_retry_task = inst:DoTaskInTime(delay or .5, function(item)
+        item._et_attract_retry_task = nil
+        StartEmberAttraction(item)
+    end)
+end
+
+StartEmberAttraction = function(inst)
     if not inst:IsValid() then
+        return
+    end
+    if inst._et_attract_task ~= nil then
         return
     end
     if inst.components.inventoryitem ~= nil and inst.components.inventoryitem:IsHeld() then
@@ -1018,7 +1053,7 @@ local function StartEmberAttraction(inst)
 
     local owner = IsValidEmberOwner(inst._et_absorb_owner) and inst._et_absorb_owner or FindNearestWillow(inst)
     if owner == nil then
-        inst:DoTaskInTime(.5, StartEmberAttraction)
+        QueueEmberAttraction(inst)
         return
     end
 
@@ -1029,7 +1064,7 @@ local function StartEmberAttraction(inst)
         if not IsValidEmberOwner(owner) then
             inst._et_attract_task:Cancel()
             inst._et_attract_task = nil
-            inst:DoTaskInTime(.5, StartEmberAttraction)
+            QueueEmberAttraction(inst)
             return
         end
         if inst.components.inventoryitem ~= nil and inst.components.inventoryitem:IsHeld() then
@@ -1048,7 +1083,7 @@ local function StartEmberAttraction(inst)
                 inst._et_attract_task:Cancel()
                 inst._et_attract_task = nil
                 if not storage:GiveItem(inst) and inst:IsValid() then
-                    inst:DoTaskInTime(.5, StartEmberAttraction)
+                    QueueEmberAttraction(inst)
                 end
             else
                 -- Without the dedicated reservoir, attraction remains useful:
@@ -1060,7 +1095,7 @@ local function StartEmberAttraction(inst)
                 owner.components.inventory:GiveItem(inst)
                 if inst:IsValid() and (inst.components.inventoryitem == nil
                     or not inst.components.inventoryitem:IsHeld()) then
-                    inst:DoTaskInTime(.5, StartEmberAttraction)
+                    QueueEmberAttraction(inst)
                 end
             end
             return
@@ -1073,7 +1108,12 @@ end
 
 AddPrefabPostInit("willow_ember", function(inst)
     if CFG.EMBER_ATTRACTION and _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
-        inst:DoTaskInTime(.35, StartEmberAttraction)
+        QueueEmberAttraction(inst, .35)
+        -- A held ember cancels its attraction task.  Re-arm it whenever the
+        -- real item is manually dropped again.
+        inst:ListenForEvent("ondropped", function(item)
+            QueueEmberAttraction(item, .1)
+        end)
     end
 end)
 
@@ -1317,8 +1357,8 @@ local function RefreshDualBernie(inst)
     if inst.components.planardefense == nil then
         inst:AddComponent("planardefense")
     end
-    inst.components.planardamage:SetBaseDamage(5)
-    inst.components.planardefense:SetBaseDefense(15)
+    inst.components.planardamage:SetBaseDamage(CFG.BERNIE_COMBAT and V.BERNIE_PLANAR_DAMAGE or TUNING.BERNIE_PLANAR_DAMAGE)
+    inst.components.planardefense:SetBaseDefense(CFG.BERNIE_COMBAT and V.BERNIE_PLANAR_DEFENCE or TUNING.BERNIE_PLANAR_DEFENCE)
     if inst.current_allegiance ~= nil and inst.current_allegiance:value() == 0 then
         -- Zero tells the original state machine to shrink and re-transform. Keep
         -- Shadow as the stable presentation state while applying both bonuses.
@@ -1360,8 +1400,10 @@ AddPrefabPostInit("bernie_big", function(inst)
             ScheduleTaunt(bernie)
         end
     end
+    local needs_leader_compat = CFG.DUAL_ALIGNMENT or CFG.BERNIE_HEAL
+        or CFG.ETERNAL_HEART or CFG.BERNIE_LOW_HEALTH or CFG.BERNIE_SANITY
     local oldleaderchanged = inst.onLeaderChanged
-    if oldleaderchanged ~= nil then
+    if needs_leader_compat and oldleaderchanged ~= nil then
         inst.onLeaderChanged = function(bernie, leader)
             oldleaderchanged(bernie, leader)
             if leader ~= nil then
@@ -1388,7 +1430,7 @@ AddPrefabPostInit("bernie_big", function(inst)
     -- Preserve the original owner's ability to soothe Bernie even if the
     -- brain has temporarily released its active follow target.
     local activatable = inst.components.activatable
-    if activatable ~= nil then
+    if needs_leader_compat and activatable ~= nil then
         local OldCanActivate = activatable.CanActivateFn
         activatable.CanActivateFn = function(bernie, doer)
             if doer ~= nil and doer == bernie._et_willow_owner then

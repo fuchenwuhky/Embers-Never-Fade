@@ -48,7 +48,7 @@ def load_component():
                 return task
             end
             function inst:DoTaskInTime(delay, fn)
-                local task = { cancelled = false, fn = fn }
+                local task = { cancelled = false, fn = fn, delay = delay }
                 function task:Cancel() self.cancelled = true end
                 table.insert(self.tasks, task)
                 return task
@@ -157,3 +157,15 @@ def test_lunar_and_shadow_gaps_are_independent():
     heart.BeginSpellLock(heart, "shadow_fire")
     heart.EndSpellLock(heart, "shadow_fire")
     assert inst.components.spellbookcooldowns.duration == 7
+
+
+def test_lunar_fallback_follows_configured_effect_duration():
+    lua, component_class = load_component()
+    lua.globals().TUNING.WILLOW_LUNAR_FIRE_TIME = 10
+    inst = lua.globals().make_inst(100)
+    heart = component_class(inst)
+    inst.components.et_eternal_heart = heart
+    heart.Start(heart)
+
+    heart.BeginSpellLock(heart, "lunar_fire")
+    assert heart.lunarendtask.delay == 11
