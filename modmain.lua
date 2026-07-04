@@ -13,39 +13,9 @@ local GetTime = _G.GetTime
 local EQUIPSLOTS = _G.EQUIPSLOTS
 local BERNIEALLEGIANCE = _G.BERNIEALLEGIANCE
 
-local function Enabled(name)
-    return GetModConfigData(name) ~= false
-end
-
-local function Number(name, default, minimum, maximum)
-    local value = tonumber(GetModConfigData(name)) or default
-    return math.max(minimum, math.min(maximum, value))
-end
-
-local CFG =
-{
-    SKILL_POINTS = Enabled("skill_points"),
-    DUAL_ALIGNMENT = Enabled("dual_alignment"),
-    LIGHTER_BRIGHTNESS = Enabled("lighter_brightness"),
-    LIGHTER_INDESTRUCTIBLE = Enabled("lighter_indestructible"),
-    LIGHTER_REGEN = Enabled("lighter_regen"),
-    BERNIE_INDESTRUCTIBLE = Enabled("bernie_indestructible"),
-    BERNIE_REGEN_ITEM = Enabled("bernie_regen_item"),
-    BERNIE_LOW_HEALTH = Enabled("bernie_low_health"),
-    BERNIE_SANITY = Enabled("bernie_sanity"),
-    BERNIE_HEAL = Enabled("bernie_heal"),
-    CONTROLLED_BURN_DAMAGE = Enabled("controlled_burn_damage"),
-    CONTROLLED_BURN_LOOT = Enabled("controlled_burn_loot"),
-    FIREBALL_SAFE = Enabled("fireball_safe"),
-    FIRE_BURST_RANGE = Enabled("fire_burst_range"),
-    SHADOW_FIRE_DAMAGE = Enabled("shadow_fire_damage"),
-    LUNAR_FIRE_DAMAGE = Enabled("lunar_fire_damage"),
-    EMBER_DROPS = Enabled("ember_drops"),
-    SPELL_KILL_EMBERS = Enabled("spell_kill_embers"),
-    EMBER_STORAGE = Enabled("ember_storage"),
-    EMBER_ATTRACTION = Enabled("ember_attraction"),
-    ETERNAL_HEART = Enabled("eternal_heart"),
-}
+local CONFIG = require("et_config").Load(GetModConfigData)
+local CFG = CONFIG.flags
+local V = CONFIG.values
 
 PrefabFiles = { "et_ember_classified", "et_ember_pouch", "et_eternal_heart_fx" }
 
@@ -158,45 +128,50 @@ if not InventoryItem._et_ember_pouch_put_patch then
     end
 end
 
-local LIGHTER_REGEN_SECONDS = 480 * Number("lighter_regen_days", 1, .25, 5)
-local BERNIE_REGEN_SECONDS = 480 * Number("bernie_regen_days", 2, .5, 10)
-local EMBER_ABSORB_RANGE = Number("ember_absorb_range", 20, 5, 40)
-local SKILL_POINT_LIMIT = Number("skill_point_limit", 24, 15, 24)
-local BERNIE_LOW_HEALTH_THRESHOLD = Number("bernie_low_health_threshold", .30, .10, .60)
-local BERNIE_SANITY_1 = Number("bernie_sanity_1", .40, .20, .60)
-local BERNIE_SANITY_2 = math.max(BERNIE_SANITY_1 + .05, Number("bernie_sanity_2", .70, .40, .90))
-local BERNIE_HEAL_1 = Number("bernie_heal_1", .01, .005, .05)
-local BERNIE_HEAL_2 = math.max(BERNIE_HEAL_1, Number("bernie_heal_2", .03, .01, .10))
-local CONTROLLED_BURN_MULTIPLIER = Number("controlled_burn_multiplier", 3, 1, 5)
-local FIRE_BURST_RADIUS = Number("fire_burst_radius", 13, 5, 20)
-local SHADOW_FIRE_DAMAGE = Number("shadow_fire_damage_value", 100, 20, 200)
-local SHADOW_FIRE_PLANAR_DAMAGE = Number("shadow_fire_planar_damage", 130, 0, 250)
-local LUNAR_FIRE_DAMAGE = Number("lunar_fire_damage_value", 100, 20, 200)
-local LUNAR_FIRE_PLANAR_DAMAGE = Number("lunar_fire_planar_damage", 130, 0, 250)
-local SHADOW_FIRE_COOLDOWN = Number("shadow_fire_cooldown", 5, 4, 13)
-local LUNAR_FIRE_COOLDOWN = Number("lunar_fire_cooldown", 5, 4, 13)
-local EMBER_DROP_NORMAL = Number("ember_drop_normal", 2, 1, 5)
-local EMBER_DROP_LARGE = Number("ember_drop_large", 4, 2, 10)
-local EMBER_DROP_BOSS_MIN = Number("ember_drop_boss_min", 10, 5, 30)
-local EMBER_DROP_BOSS_MAX = math.max(EMBER_DROP_BOSS_MIN, Number("ember_drop_boss_max", 11, 5, 30))
-local ETERNAL_HEART_START_EMBERS = Number("eternal_start_embers", 30, 5, 100)
-local ETERNAL_HEART_START_SANITY = Number("eternal_start_sanity", 50, 0, 100)
+local LIGHTER_REGEN_SECONDS = 480 * V.LIGHTER_REGEN_DAYS
+local BERNIE_REGEN_SECONDS = 480 * V.BERNIE_REGEN_DAYS
+local EMBER_ABSORB_RANGE = V.EMBER_ABSORB_RANGE
+local SKILL_POINT_LIMIT = V.SKILL_POINT_LIMIT
+local BERNIE_LOW_HEALTH_THRESHOLD = V.BERNIE_LOW_HEALTH_THRESHOLD
+local BERNIE_SANITY_1, BERNIE_SANITY_2 = V.BERNIE_SANITY_1, V.BERNIE_SANITY_2
+local BERNIE_HEAL_1, BERNIE_HEAL_2 = V.BERNIE_HEAL_1, V.BERNIE_HEAL_2
+local CONTROLLED_BURN_MULTIPLIER, FIRE_BURST_RADIUS = V.CONTROLLED_BURN_MULTIPLIER, V.FIRE_BURST_RADIUS
+local SHADOW_FIRE_DAMAGE, SHADOW_FIRE_PLANAR_DAMAGE = V.SHADOW_DAMAGE, V.SHADOW_PLANAR
+local LUNAR_FIRE_DAMAGE, LUNAR_FIRE_PLANAR_DAMAGE = V.LUNAR_DAMAGE, V.LUNAR_PLANAR
+local SHADOW_FIRE_COOLDOWN, LUNAR_FIRE_COOLDOWN = V.SHADOW_COOLDOWN, V.LUNAR_COOLDOWN
+local EMBER_DROP_NORMAL, EMBER_DROP_LARGE = V.EMBER_DROP_NORMAL, V.EMBER_DROP_LARGE
+local EMBER_DROP_BOSS_MIN, EMBER_DROP_BOSS_MAX = V.EMBER_DROP_BOSS_MIN, V.EMBER_DROP_BOSS_MAX
+local ETERNAL_HEART_START_EMBERS, ETERNAL_HEART_START_SANITY = V.ETERNAL_START_EMBERS, V.ETERNAL_START_SANITY
 
-TUNING.ETERNAL_HEART_PHASE1_TIME = Number("eternal_phase1_time", 30, 10, 120)
-TUNING.ETERNAL_HEART_PHASE1_DRAIN = Number("eternal_phase1_drain", 1, 0, 5)
-TUNING.ETERNAL_HEART_PHASE2_DRAIN = Number("eternal_phase2_drain", 2, 1, 10)
-TUNING.ETERNAL_HEART_SPEED_BONUS = Number("eternal_speed_bonus", .25, 0, .50)
-TUNING.ETERNAL_HEART_TEMPERATURE = Number("eternal_temperature", 35, 20, 50)
-TUNING.ETERNAL_HEART_SPELL_GAP = Number("eternal_spell_gap", 3, 1, 10)
-TUNING.ETERNAL_HEART_LUNAR_COLDNESS = Number("eternal_lunar_coldness", 1, 0, 5)
-TUNING.ETERNAL_HEART_FALLBACK_DAMAGE = Number("eternal_fallback_damage", 15, 0, 50)
-TUNING.ETERNAL_HEART_BERNIE_DAMAGE = Number("eternal_bernie_damage", .30, 0, 1)
-TUNING.ETERNAL_HEART_BERNIE_SPEED = Number("eternal_bernie_speed", .20, 0, .50)
-TUNING.ETERNAL_HEART_BERNIE_ATTACK_SPEED = Number("eternal_bernie_attack_speed", .20, 0, .50)
-TUNING.ETERNAL_HEART_BERNIE_HEAL = Number("eternal_bernie_heal", .05, 0, .10)
-TUNING.ETERNAL_HEART_BERNIE_TAUNT_PERIOD = Number("eternal_bernie_taunt_period", 1, .5, 5)
-TUNING.ETERNAL_HEART_BERNIE_TAUNT_RADIUS = Number("eternal_bernie_taunt_radius", 16, 6, 20)
-TUNING.ETERNAL_HEART_BERNIE_REFLECT = Number("eternal_bernie_reflect", 50, 0, 150)
+TUNING.ETERNAL_HEART_PHASE1_TIME = V.ETERNAL_PHASE1_TIME
+TUNING.ETERNAL_HEART_PHASE1_DRAIN = V.ETERNAL_PHASE1_DRAIN
+TUNING.ETERNAL_HEART_PHASE2_DRAIN = V.ETERNAL_PHASE2_DRAIN
+TUNING.ETERNAL_HEART_SPEED_BONUS = V.ETERNAL_SPEED_BONUS
+TUNING.ETERNAL_HEART_TEMPERATURE = V.ETERNAL_TEMPERATURE
+TUNING.ETERNAL_HEART_LUNAR_GAP = V.ETERNAL_LUNAR_GAP
+TUNING.ETERNAL_HEART_SHADOW_GAP = V.ETERNAL_SHADOW_GAP
+TUNING.ETERNAL_HEART_LUNAR_COLDNESS = V.ETERNAL_LUNAR_COLDNESS
+TUNING.ETERNAL_HEART_FALLBACK_DAMAGE = V.ETERNAL_FALLBACK_DAMAGE
+TUNING.ETERNAL_HEART_BERNIE_DAMAGE = V.ETERNAL_BERNIE_DAMAGE
+TUNING.ETERNAL_HEART_BERNIE_SPEED = V.ETERNAL_BERNIE_SPEED
+TUNING.ETERNAL_HEART_BERNIE_ATTACK_SPEED = V.ETERNAL_BERNIE_ATTACK_SPEED
+TUNING.ETERNAL_HEART_BERNIE_HEAL = V.ETERNAL_BERNIE_HEAL
+TUNING.ETERNAL_HEART_BERNIE_TAUNT_PERIOD = V.ETERNAL_BERNIE_TAUNT_PERIOD
+TUNING.ETERNAL_HEART_BERNIE_TAUNT_RADIUS = V.ETERNAL_BERNIE_TAUNT_RADIUS
+TUNING.ETERNAL_HEART_BERNIE_REFLECT = V.ETERNAL_BERNIE_REFLECT
+TUNING.ETERNAL_HEART_TEMPERATURE_ENABLED = CFG.ETERNAL_TEMPERATURE
+TUNING.ETERNAL_HEART_SLEEP_IMMUNITY = CFG.ETERNAL_SLEEP_IMMUNITY
+TUNING.ETERNAL_HEART_FREEZE_IMMUNITY = CFG.ETERNAL_FREEZE_IMMUNITY
+TUNING.ETERNAL_HEART_PIN_IMMUNITY = CFG.ETERNAL_PIN_IMMUNITY
+TUNING.ETERNAL_HEART_HITSTUN_IMMUNITY = CFG.ETERNAL_HITSTUN_IMMUNITY
+TUNING.ETERNAL_HEART_BURN_ENABLED = CFG.ETERNAL_BURN
+TUNING.ETERNAL_HEART_LUNAR_COLD_ENABLED = CFG.ETERNAL_LUNAR_COLD
+TUNING.ETERNAL_HEART_COMPAT_DAMAGE_ENABLED = CFG.ETERNAL_COMPAT_DAMAGE
+TUNING.ETERNAL_HEART_BERNIE_ENABLED = CFG.ETERNAL_BERNIE
+TUNING.ETERNAL_HEART_BERNIE_TAUNT_ENABLED = CFG.ETERNAL_BERNIE_TAUNT
+TUNING.ETERNAL_HEART_BERNIE_FIRE_ENABLED = CFG.ETERNAL_BERNIE_FIRE
+TUNING.ETERNAL_HEART_FX_ENABLED = CFG.ETERNAL_FX
+TUNING.ETERNAL_HEART_PHASE2_FX_ENABLED = CFG.ETERNAL_PHASE2_FX
 
 if CFG.ETERNAL_HEART then
     _G.STRINGS.PYROMANCY.FIRE_FRENZY = string.format(
@@ -217,21 +192,21 @@ end
 -- transitions are suppressed. Component-level freeze/sleep/pin prevention is
 -- handled by et_eternal_heart; these are the remaining SG-driven reactions.
 if CFG.ETERNAL_HEART then
-    local ETERNAL_HEART_CONTROL_EVENTS =
-    {
-        attacked = true,
-        knockback = true,
-        snared = true,
-        startled = true,
-        repelled = true,
-        knockedout = true,
-        freeze = true,
-        pinned = true,
+    local ETERNAL_HEART_CONTROL_EVENTS = {
+        attacked = "hit", knockback = "hit", snared = "hit", startled = "hit", repelled = "hit",
+        knockedout = "sleep", freeze = "freeze", pinned = "pin",
     }
+    local function BlocksControl(kind)
+        return (kind == "hit" and CFG.ETERNAL_HITSTUN_IMMUNITY)
+            or (kind == "sleep" and CFG.ETERNAL_SLEEP_IMMUNITY)
+            or (kind == "freeze" and CFG.ETERNAL_FREEZE_IMMUNITY)
+            or (kind == "pin" and CFG.ETERNAL_PIN_IMMUNITY)
+    end
 
     local function PatchEternalHeartStategraph(sg)
         for eventname, event in pairs(sg.events) do
-            if ETERNAL_HEART_CONTROL_EVENTS[eventname] and not event._et_eternal_heart_wrapped then
+            local kind = ETERNAL_HEART_CONTROL_EVENTS[eventname]
+            if kind ~= nil and BlocksControl(kind) and not event._et_eternal_heart_wrapped then
                 event._et_eternal_heart_wrapped = true
                 local oldfn = event.fn
                 event.fn = function(inst, data, ...)
@@ -264,23 +239,45 @@ if CFG.ETERNAL_HEART and not SpellBookCooldowns._et_eternal_heart_patched then
 end
 
 -- Tunable skill values selected in the design document.
+if CFG.WILLOW_STATS then
+    TUNING.WILLOW_HEALTH, TUNING.WILLOW_HUNGER, TUNING.WILLOW_SANITY = V.WILLOW_HEALTH, V.WILLOW_HUNGER, V.WILLOW_SANITY
+end
 if CFG.CONTROLLED_BURN_DAMAGE then TUNING.CONTROLLED_BURN_DAMAGE_MULT = CONTROLLED_BURN_MULTIPLIER end
 if CFG.FIRE_BURST_RANGE then TUNING.FIRE_BURST_RANGE = FIRE_BURST_RADIUS end
 if CFG.BERNIE_SANITY then
     TUNING.SKILLS.WILLOW_BERNIESANITY_1 = BERNIE_SANITY_1
     TUNING.SKILLS.WILLOW_BERNIESANITY_2 = BERNIE_SANITY_2
 end
-if CFG.SHADOW_FIRE_DAMAGE or CFG.ETERNAL_HEART then
+if CFG.SHADOW_FIRE_DAMAGE then
     TUNING.WILLOW_SHADOW_FIRE_COOLDOWN = SHADOW_FIRE_COOLDOWN
 end
-if CFG.LUNAR_FIRE_DAMAGE or CFG.ETERNAL_HEART then
+if CFG.LUNAR_FIRE_DAMAGE then
     TUNING.WILLOW_LUNAR_FIRE_COOLDOWN = LUNAR_FIRE_COOLDOWN
 end
 if CFG.LUNAR_FIRE_DAMAGE then
     TUNING.WILLOW_LUNAR_FIRE_DAMAGE = LUNAR_FIRE_DAMAGE
     TUNING.WILLOW_LUNAR_FIRE_PLANAR_DAMAGE = LUNAR_FIRE_PLANAR_DAMAGE
+    TUNING.WILLOW_LUNAR_FIRE_TIME = V.LUNAR_DURATION
 end
-local LIGHTER_BRIGHTNESS_LEVEL = GetModConfigData("lighter_brightness_level") or "enhanced"
+if CFG.LIGHTER_CONSUMPTION then
+    TUNING.SKILLS.WILLOW_CONSUMPTION_1 = V.LIGHTER_CONSUMPTION_1
+    TUNING.SKILLS.WILLOW_CONSUMPTION_2 = V.LIGHTER_CONSUMPTION_2
+    TUNING.SKILLS.WILLOW_CONSUMPTION_3 = V.LIGHTER_CONSUMPTION_3
+end
+if CFG.BERNIE_COMBAT then
+    TUNING.BERNIE_BIG_HEALTH, TUNING.BERNIE_BIG_DAMAGE = V.BERNIE_HEALTH, V.BERNIE_DAMAGE
+    TUNING.BERNIE_BIG_ATTACK_PERIOD = V.BERNIE_ATTACK_PERIOD
+    TUNING.BERNIE_PLANAR_DAMAGE, TUNING.BERNIE_PLANAR_DEFENCE = V.BERNIE_PLANAR_DAMAGE, V.BERNIE_PLANAR_DEFENCE
+end
+if CFG.BERNIE_AI then
+    TUNING.SKILLS.WILLOW_BERNIEHEALTH_1, TUNING.SKILLS.WILLOW_BERNIEHEALTH_2 = V.BERNIE_HEALTH_MULT_1, V.BERNIE_HEALTH_MULT_2
+    TUNING.SKILLS.WILLOW_BERNIESPEED_1, TUNING.SKILLS.WILLOW_BERNIESPEED_2 = V.BERNIE_SPEED_MULT_1, V.BERNIE_SPEED_MULT_2
+end
+if CFG.SPELL_COSTS then
+    TUNING.WILLOW_EMBER_BURST, TUNING.WILLOW_EMBER_BALL = V.SPELL_COST_BURST, V.SPELL_COST_BALL
+    TUNING.WILLOW_EMBER_LUNAR, TUNING.WILLOW_EMBER_SHADOW = V.SPELL_COST_LUNAR, V.SPELL_COST_SHADOW
+end
+if CFG.FIREBALL_SAFE then TUNING.EMBER_STAR_DURATION = 480 * V.EMBER_STAR_DAYS end
 if CFG.LIGHTER_BRIGHTNESS then
     -- Keep the replicated skill tiers exactly vanilla. Values above tier 4
     -- either exceed the original lookup tables or reveal the square boundary
@@ -336,20 +333,16 @@ if CFG.LIGHTER_BRIGHTNESS then
         -- replicated value so host and remote clients agree.
         tier = inst._lightrange:value()
         local supplemental = EnsureSupplementalLighterLight(inst)
-        local enhanced = LIGHTER_BRIGHTNESS_LEVEL ~= "vanilla" and tier >= 3
+        local enhanced = tier >= 3
         if supplemental ~= nil and enhanced then
             local tier2 = tier >= 4
             -- Forest fires use a low falloff (.2) and radius up to 7. This is
             -- what gives them a broad natural circle. Disable the lighter's
             -- concentrated .75/.9 light entirely so no square core remains.
             inst._light.Light:Enable(false)
-            supplemental.Light:SetRadius(
-                LIGHTER_BRIGHTNESS_LEVEL == "bright"
-                    and (tier2 and 7 or 6)
-                    or (tier2 and 6 or 5)
-            )
-            supplemental.Light:SetFalloff(tier2 and .2 or .25)
-            supplemental.Light:SetIntensity(.9)
+            supplemental.Light:SetRadius(tier2 and V.LIGHTER_RADIUS_2 or V.LIGHTER_RADIUS_1)
+            supplemental.Light:SetFalloff(V.LIGHTER_FALLOFF)
+            supplemental.Light:SetIntensity(V.LIGHTER_INTENSITY)
             supplemental.Light:SetColour(255 / 255, 190 / 255, 121 / 255)
             supplemental.Light:Enable(true)
         else
@@ -841,7 +834,7 @@ end)
 
 local Combat = require("components/combat")
 local function ApplyEternalBurn(target, owner, source)
-    if not CFG.ETERNAL_HEART
+    if not CFG.ETERNAL_HEART or not CFG.ETERNAL_BURN
         or target == nil
         or not target:IsValid()
         or target.components.health == nil
@@ -920,7 +913,7 @@ if not Combat._et_willow_spell_patched then
                     return false
                 end
                 target._et_lunar_hit_times[self.inst.GUID] = now
-                if CFG.ETERNAL_HEART
+                if CFG.ETERNAL_HEART and CFG.ETERNAL_LUNAR_COLD
                     and self.inst.components.et_eternal_heart ~= nil
                     and self.inst.components.et_eternal_heart:IsActive()
                     and target.components.freezable ~= nil then
@@ -1337,7 +1330,7 @@ AddPrefabPostInit("bernie_big", function(inst)
     if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
         return
     end
-    if CFG.ETERNAL_HEART then
+    if CFG.ETERNAL_HEART and CFG.ETERNAL_BERNIE then
         inst:ListenForEvent("onhitother", function(bernie, data)
             local owner = bernie.bernieleader
             local target = data ~= nil and data.target or nil
@@ -1345,6 +1338,27 @@ AddPrefabPostInit("bernie_big", function(inst)
                 ApplyEternalBurn(target, owner, bernie)
             end
         end)
+    end
+    if CFG.BERNIE_AI then
+        local function Taunt(bernie)
+            if bernie.components.health == nil or bernie.components.health:IsDead() then return end
+            local x,y,z = bernie.Transform:GetWorldPosition()
+            for _, target in ipairs(TheSim:FindEntities(x,y,z,V.BERNIE_TAUNT_RADIUS,{"_combat"},{"INLIMBO","player","companion","epic","notaunt"},{"locomotor","lunarthrall_plant"})) do
+                if target.components.combat ~= nil and not target.components.combat:TargetIs(bernie) then
+                    target.components.combat:SetTarget(bernie)
+                end
+            end
+        end
+        local function ScheduleTaunt(bernie)
+            if bernie._taunttask ~= nil then bernie._taunttask:Cancel() end
+            bernie._taunttask = bernie:DoPeriodicTask(V.BERNIE_TAUNT_PERIOD, Taunt, 0)
+        end
+        ScheduleTaunt(inst)
+        local oldload = inst.OnLoad
+        inst.OnLoad = function(bernie, data)
+            if oldload ~= nil then oldload(bernie, data) end
+            ScheduleTaunt(bernie)
+        end
     end
     local oldleaderchanged = inst.onLeaderChanged
     if oldleaderchanged ~= nil then
@@ -1357,9 +1371,9 @@ AddPrefabPostInit("bernie_big", function(inst)
                 local updater = leader.components.skilltreeupdater
                 bernie.components.health:StopRegen()
                 if HasSkill(updater, "willow_bernieregen_2") then
-                    bernie.components.health:StartRegen(bernie.components.health.maxhealth * BERNIE_HEAL_2, 1)
+                    bernie.components.health:StartRegen(V.BERNIE_HEAL_MODE == "fixed" and 2 or bernie.components.health.maxhealth * BERNIE_HEAL_2, 1)
                 elseif HasSkill(updater, "willow_bernieregen_1") then
-                    bernie.components.health:StartRegen(bernie.components.health.maxhealth * BERNIE_HEAL_1, 1)
+                    bernie.components.health:StartRegen(V.BERNIE_HEAL_MODE == "fixed" and 1 or bernie.components.health.maxhealth * BERNIE_HEAL_1, 1)
                 end
             end
             RefreshDualBernie(bernie)

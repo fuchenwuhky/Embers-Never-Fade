@@ -139,3 +139,21 @@ def test_spell_lock_restarts_three_seconds_after_effect():
     assert cooldowns.stopped == "lunar_fire"
     assert cooldowns.restarted == "lunar_fire"
     assert cooldowns.duration == 3
+
+
+def test_lunar_and_shadow_gaps_are_independent():
+    lua, component_class = load_component()
+    lua.globals().TUNING.ETERNAL_HEART_LUNAR_GAP = 4
+    lua.globals().TUNING.ETERNAL_HEART_SHADOW_GAP = 7
+    inst = lua.globals().make_inst(100)
+    heart = component_class(inst)
+    inst.components.et_eternal_heart = heart
+    heart.Start(heart)
+
+    heart.BeginSpellLock(heart, "lunar_fire")
+    heart.EndSpellLock(heart, "lunar_fire")
+    assert inst.components.spellbookcooldowns.duration == 4
+
+    heart.BeginSpellLock(heart, "shadow_fire")
+    heart.EndSpellLock(heart, "shadow_fire")
+    assert inst.components.spellbookcooldowns.duration == 7

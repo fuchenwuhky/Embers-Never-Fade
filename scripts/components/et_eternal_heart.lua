@@ -27,6 +27,7 @@ end)
 
 local SPEED_KEY = "et_eternal_heart"
 local COMFORTABLE_TEMPERATURE = TUNING.ETERNAL_HEART_TEMPERATURE or 35
+local function Enabled(name) return TUNING[name] ~= false end
 
 function EternalHeart:IsActive()
     return self.active
@@ -45,10 +46,10 @@ function EternalHeart:Start()
         self.inst.components.locomotor:SetExternalSpeedMultiplier(
             self.inst, SPEED_KEY, 1 + (TUNING.ETERNAL_HEART_SPEED_BONUS or .25))
     end
-    if self.inst.components.grogginess ~= nil then
+    if Enabled("ETERNAL_HEART_SLEEP_IMMUNITY") and self.inst.components.grogginess ~= nil then
         self.inst.components.grogginess:AddImmunitySource(self)
     end
-    if self.inst.components.freezable ~= nil then
+    if Enabled("ETERNAL_HEART_FREEZE_IMMUNITY") and self.inst.components.freezable ~= nil then
         self.old_freeze_redirect = self.inst.components.freezable.redirectfn
         self.freeze_redirect = function(target, coldness, freezetime, nofreeze)
             if self.active then
@@ -61,7 +62,7 @@ function EternalHeart:Start()
         self.inst.components.freezable:SetRedirectFn(self.freeze_redirect)
         self.inst.components.freezable:Unfreeze()
     end
-    if self.inst.components.pinnable ~= nil then
+    if Enabled("ETERNAL_HEART_PIN_IMMUNITY") and self.inst.components.pinnable ~= nil then
         self.old_can_be_pinned = self.inst.components.pinnable.canbepinned
         self.inst.components.pinnable.canbepinned = false
         if self.inst.components.pinnable:IsStuck() then
@@ -69,22 +70,23 @@ function EternalHeart:Start()
         end
     end
 
-    self.fx = SpawnPrefab("et_eternal_heart_fx")
+    self.fx = Enabled("ETERNAL_HEART_FX_ENABLED") and SpawnPrefab("et_eternal_heart_fx") or nil
     if self.fx ~= nil then
         self.fx.entity:SetParent(self.inst.entity)
     end
 
     self.draintask = self.inst:DoPeriodicTask(1, function() self:DrainTick() end, 1)
     self.maintaintask = self.inst:DoPeriodicTask(.5, function() self:Maintain() end, 0)
-    if self.inst.bigbernies ~= nil then
+    if Enabled("ETERNAL_HEART_BERNIE_ENABLED") and self.inst.bigbernies ~= nil then
         for bernie in pairs(self.inst.bigbernies) do
             self:ApplyBernieBoost(bernie)
         end
     end
-    self.bernietaunttask = self.inst:DoPeriodicTask(
-        TUNING.ETERNAL_HEART_BERNIE_TAUNT_PERIOD or 1,
-        function() self:TauntWithBernies() end,
-        0)
+    if Enabled("ETERNAL_HEART_BERNIE_ENABLED") and Enabled("ETERNAL_HEART_BERNIE_TAUNT_ENABLED") then
+        self.bernietaunttask = self.inst:DoPeriodicTask(
+            TUNING.ETERNAL_HEART_BERNIE_TAUNT_PERIOD or 1,
+            function() self:TauntWithBernies() end, 0)
+    end
     self.inst:PushEvent("et_eternal_heart_started")
     return true
 end
@@ -96,7 +98,7 @@ function EternalHeart:DrainTick()
 
     self.elapsed = self.elapsed + 1
     local phase1time = TUNING.ETERNAL_HEART_PHASE1_TIME or 30
-    if self.elapsed == phase1time and self.fx ~= nil and self.fx:IsValid()
+    if Enabled("ETERNAL_HEART_PHASE2_FX_ENABLED") and self.elapsed == phase1time and self.fx ~= nil and self.fx:IsValid()
         and self.fx.SetPhase2 ~= nil then
         self.fx:SetPhase2(true)
     end
@@ -204,7 +206,10 @@ function EternalHeart:EndSpellLock(spellname)
     if cooldowns ~= nil then
         self._ending_spell_lock = true
         cooldowns:StopSpellCooldown(spellname)
-        cooldowns:RestartSpellCooldown(spellname, TUNING.ETERNAL_HEART_SPELL_GAP or 3)
+        local gap = spellname == "lunar_fire"
+            and (TUNING.ETERNAL_HEART_LUNAR_GAP or 3)
+            or (TUNING.ETERNAL_HEART_SHADOW_GAP or 3)
+        cooldowns:RestartSpellCooldown(spellname, gap)
         self._ending_spell_lock = nil
     end
 end
@@ -217,10 +222,10 @@ function EternalHeart:Maintain()
         self:Stop("death")
         return
     end
-    if self.inst.components.temperature ~= nil then
+    if Enabled("ETERNAL_HEART_TEMPERATURE_ENABLED") and self.inst.components.temperature ~= nil then
         self.inst.components.temperature:SetTemperature(COMFORTABLE_TEMPERATURE)
     end
-    if self.inst.bigbernies ~= nil then
+    if Enabled("ETERNAL_HEART_BERNIE_ENABLED") and self.inst.bigbernies ~= nil then
         for bernie in pairs(self.inst.bigbernies) do
             self:ApplyBernieBoost(bernie)
         end
@@ -239,12 +244,13 @@ function EternalHeart:Maintain()
                 true,
                 "eternal_heart")
             local data = self.boostedbernies[bernie]
-            self:MaintainBernieFire(bernie, data)
+            if Enabled("ETERNAL_HEART_BERNIE_FIRE_ENABLED") then self:MaintainBernieFire(bernie, data) end
         end
     end
 end
 
 function EternalHeart:MaintainBernieFire(bernie, data)
+    if not Enabled("ETERNAL_HEART_BERNIE_FIRE_ENABLED") then return end
     if bernie.fire_thorns_task ~= nil then
         if GetTime() >= (data.nextfirerefresh or 0) then
             -- Refresh Bernie's original 20-second fire without duplicating FX.
@@ -292,7 +298,7 @@ function EternalHeart:MaintainBernieFire(bernie, data)
 end
 
 function EternalHeart:ApplyBernieBoost(bernie)
-    if bernie == nil or not bernie:IsValid() or self.boostedbernies[bernie] ~= nil then
+    if not Enabled("ETERNAL_HEART_BERNIE_ENABLED") or bernie == nil or not bernie:IsValid() or self.boostedbernies[bernie] ~= nil then
         return
     end
     local data = {}
@@ -312,7 +318,7 @@ function EternalHeart:ApplyBernieBoost(bernie)
             "et_eternal_heart",
             1 + (TUNING.ETERNAL_HEART_BERNIE_SPEED or .2))
     end
-    self:MaintainBernieFire(bernie, data)
+    if Enabled("ETERNAL_HEART_BERNIE_FIRE_ENABLED") then self:MaintainBernieFire(bernie, data) end
 end
 
 function EternalHeart:TauntWithBernies()

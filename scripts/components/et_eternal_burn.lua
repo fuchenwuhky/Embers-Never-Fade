@@ -76,7 +76,7 @@ function EternalBurn:Maintain()
     if self.fallback then
         -- DoFireDamage preserves takingfiredamage/startfiredamage, so creatures
         -- whose vanilla brains fear fire retain that behaviour.
-        if self.inst.components.health ~= nil then
+        if (TUNING == nil or TUNING.ETERNAL_HEART_COMPAT_DAMAGE_ENABLED ~= false) and self.inst.components.health ~= nil then
             -- instant=false is important: Health:DoFireDamage still establishes
             -- takingfiredamage(low) when the target's fire multiplier is zero.
             -- instant=true would skip fire-immune targets entirely.
