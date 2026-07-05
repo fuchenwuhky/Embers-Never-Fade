@@ -152,6 +152,7 @@ TUNING.ETERNAL_HEART_TEMPERATURE = V.ETERNAL_TEMPERATURE
 TUNING.ETERNAL_HEART_LUNAR_GAP = V.ETERNAL_LUNAR_GAP
 TUNING.ETERNAL_HEART_SHADOW_GAP = V.ETERNAL_SHADOW_GAP
 TUNING.ETERNAL_HEART_LUNAR_COLDNESS = V.ETERNAL_LUNAR_COLDNESS
+TUNING.ETERNAL_HEART_SHADOW_FEAR_DURATION = V.ETERNAL_SHADOW_FEAR_DURATION
 TUNING.ETERNAL_HEART_FALLBACK_DAMAGE = V.ETERNAL_FALLBACK_DAMAGE
 TUNING.ETERNAL_HEART_BERNIE_DAMAGE = V.ETERNAL_BERNIE_DAMAGE
 TUNING.ETERNAL_HEART_BERNIE_SPEED = V.ETERNAL_BERNIE_SPEED
@@ -166,6 +167,7 @@ TUNING.ETERNAL_HEART_FREEZE_IMMUNITY = CFG.ETERNAL_FREEZE_IMMUNITY
 TUNING.ETERNAL_HEART_PIN_IMMUNITY = CFG.ETERNAL_PIN_IMMUNITY
 TUNING.ETERNAL_HEART_HITSTUN_IMMUNITY = CFG.ETERNAL_HITSTUN_IMMUNITY
 TUNING.ETERNAL_HEART_BURN_ENABLED = CFG.ETERNAL_BURN
+TUNING.ETERNAL_HEART_SHADOW_FEAR_ENABLED = CFG.ETERNAL_SHADOW_FEAR
 TUNING.ETERNAL_HEART_LUNAR_COLD_ENABLED = CFG.ETERNAL_LUNAR_COLD
 TUNING.ETERNAL_HEART_COMPAT_DAMAGE_ENABLED = CFG.ETERNAL_COMPAT_DAMAGE
 TUNING.ETERNAL_HEART_BERNIE_ENABLED = CFG.ETERNAL_BERNIE
@@ -898,6 +900,22 @@ local function GetFreshSpellSource(victim)
     return nil
 end
 
+local function ApplyEternalShadowFear(target, willow)
+    local heart = willow ~= nil and willow.components.et_eternal_heart or nil
+    if not CFG.ETERNAL_SHADOW_FEAR or heart == nil or not heart:IsActive()
+        or target == nil or not target:IsValid()
+        or target:HasAnyTag("epic", "player", "companion", "INLIMBO", "notarget")
+        or target.components.health == nil or target.components.health:IsDead()
+        or target.components.combat == nil
+        or willow.components.combat ~= nil and willow.components.combat:IsAlly(target) then
+        return
+    end
+    target:PushEvent("epicscare", {
+        scarer = willow,
+        duration = TUNING.ETERNAL_HEART_SHADOW_FEAR_DURATION or 3,
+    })
+end
+
 local function ApplyEternalBurn(target, owner, source)
     if not CFG.ETERNAL_HEART or not CFG.ETERNAL_BURN
         or target == nil
@@ -965,6 +983,12 @@ if not Combat._et_willow_spell_patched then
     Combat._et_willow_spell_patched = true
     local OldDoAttack = Combat.DoAttack
     function Combat:DoAttack(target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
+        local eternalshadowfear = CFG.ETERNAL_SHADOW_FEAR
+            and self.inst.prefab == "willow"
+            and target ~= nil and weapon ~= nil
+            and weapon:HasTag("willow_shadow_flame")
+            and not self.AOEarc
+            and self:CanHitTarget(target, weapon)
         if (CFG.SPELL_KILL_EMBERS or CFG.LUNAR_FIRE_DAMAGE) and self.inst.prefab == "willow" and target ~= nil and weapon ~= nil then
             if weapon.prefab == "flamethrower_fx" or weapon:HasTag("willow_shadow_flame") then
                 MarkWillowSpellSource(target, self.inst)
@@ -986,7 +1010,11 @@ if not Combat._et_willow_spell_patched then
                 end
             end
         end
-        return OldDoAttack(self, target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
+        local result = OldDoAttack(self, target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
+        if eternalshadowfear then
+            ApplyEternalShadowFear(target, self.inst)
+        end
+        return result
     end
 end
 

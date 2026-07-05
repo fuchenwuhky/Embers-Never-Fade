@@ -78,6 +78,19 @@ def test_multiplayer_ember_and_spellbook_defaults_and_ranges():
     assert cfg["values"].EMBER_TRANSFER_GRACE_TIME == 0
 
 
+def test_eternal_shadow_fear_defaults_and_clamp():
+    cfg = load_config()
+    assert cfg.flags.ETERNAL_SHADOW_FEAR is True
+    assert cfg["values"].ETERNAL_SHADOW_FEAR_DURATION == 3
+
+    cfg = load_config({
+        "eternal_shadow_fear_enabled": False,
+        "eternal_shadow_fear_duration": 99,
+    })
+    assert cfg.flags.ETERNAL_SHADOW_FEAR is False
+    assert cfg["values"].ETERNAL_SHADOW_FEAR_DURATION == 8
+
+
 def test_legacy_lighter_level_is_still_loaded():
     for mode in ("vanilla", "enhanced", "bright"):
         cfg = load_config({"lighter_brightness_level": mode})
@@ -101,5 +114,13 @@ def test_modinfo_contains_all_seven_sections_and_new_keys():
     text = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
     for section in ("技能树与薇洛属性", "打火机", "伯尼", "火焰与法术", "余烬", "永燃之心：消耗与本体", "永燃之心：伯尼与特效"):
         assert f'Section("{section}")' in text
-    for key in ("willow_health", "lighter_radius_1", "bernie_combat", "lunar_fire_duration", "spell_cost_lunar", "ember_kill_priority_time", "native_spellbook_link", "r_spellbook_shortcut", "eternal_lunar_gap", "eternal_shadow_gap"):
+    for key in ("willow_health", "lighter_radius_1", "bernie_combat", "lunar_fire_duration", "spell_cost_lunar", "ember_kill_priority_time", "native_spellbook_link", "r_spellbook_shortcut", "eternal_shadow_fear_enabled", "eternal_shadow_fear_duration", "eternal_lunar_gap", "eternal_shadow_gap"):
         assert f'"{key}"' in text
+
+
+def test_eternal_shadow_fear_uses_vanilla_scare_event_and_immunities():
+    main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
+    assert 'target:PushEvent("epicscare"' in main
+    assert 'weapon:HasTag("willow_shadow_flame")' in main
+    assert 'target:HasAnyTag("epic", "player", "companion", "INLIMBO", "notarget")' in main
+    assert "heart:IsActive()" in main

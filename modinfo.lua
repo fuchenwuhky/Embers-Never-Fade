@@ -157,6 +157,8 @@ configuration_options = {
 
     Section("永燃之心：火焰与冷却"),
     Toggle("eternal_burn_enabled", "敌人永燃", "技能期间点燃目标且不可自然熄灭。", true),
+    Toggle("eternal_shadow_fear_enabled", "影火附加恐惧", "永燃期间影火命中普通敌人时触发原版恐慌行为。", true),
+    Num("eternal_shadow_fear_duration", "影火恐惧时间", "Boss、玩家及友方单位不会受到影响。",1,8,1,3,"秒"),
     Toggle("eternal_lunar_cold_enabled", "月火附加寒冷", "可独立关闭。", true),
     Num("eternal_lunar_coldness", "月火寒冷值", "每秒积累。",0,5,.5,1),
     Toggle("eternal_compat_damage_enabled", "火免目标兼容伤害", "无法正常燃烧的目标受到兼容伤害。", true),
