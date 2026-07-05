@@ -31,7 +31,7 @@ def load_component():
             return fx
         end
         function make_owner(active)
-            local owner = { valid = true, components = {} }
+            local owner = { valid = true, components = {}, prefab = "willow" }
             function owner:IsValid() return self.valid end
             owner.components.et_eternal_heart = { IsActive = function() return active end }
             return owner
@@ -49,12 +49,25 @@ def load_component():
                 self.task = task; return task
             end
             inst.components.health = {
-                dead = false, firecalls = 0,
+                dead = false, firecalls = 0, deltacalls = 0,
                 IsDead = function(self) return self.dead end,
+                GetFireDamageScale = function(self) return fallback and 0 or 1 end,
                 DoFireDamage = function(self, amount, owner, instant)
                     self.firecalls = self.firecalls + 1
                     self.lastamount = amount
                     self.lastinstant = instant
+                end,
+                DoDelta = function(self, amount, overtime, cause, ignore_invincible, afflicter, ignore_absorb)
+                    self.deltacalls = self.deltacalls + 1
+                    self.lastdelta = amount
+                    self.ignore_invincible = ignore_invincible
+                    self.ignore_absorb = ignore_absorb
+                end,
+            }
+            inst.components.combat = {
+                AddConditionExternalDamageTakenMultiplier = function(self, fn) self.fn = fn end,
+                RemoveConditionExternalDamageTakenMultiplier = function(self, fn)
+                    if self.fn == fn then self.fn = nil end
                 end,
             }
             if fallback then
@@ -105,12 +118,27 @@ def test_fireimmune_fallback_pushes_ignite_and_fire_damage_state():
     assert target.events[1] == "onignite"
     burn.Maintain(burn)
     assert target.components.health.firecalls == 1
-    assert target.components.health.lastamount == 7.5
+    assert target.components.health.lastamount == 0
     assert target.components.health.lastinstant is False
+    assert target.components.health.deltacalls == 1
+    assert target.components.health.lastdelta == -5.625
+    assert target.components.health.ignore_invincible is False
+    assert target.components.health.ignore_absorb is False
     burn.Stop(burn)
     assert target.tags["et_eternal_fire_fallback"] is None
     assert target.tags["fire"] is None
     assert target.events[2] == "onextinguish"
+
+
+def test_fireimmune_boss_uses_reduced_compatibility_ratio():
+    lua, cls = load_component()
+    owner = lua.globals().make_owner(True)
+    target = lua.globals().make_target(True)
+    target.tags["epic"] = True
+    burn = cls(target)
+    burn.Start(burn, owner, owner)
+    burn.Maintain(burn)
+    assert target.components.health.lastdelta == -3.75
 
 
 def test_fallback_preserves_an_existing_foreign_fire_state():
@@ -124,3 +152,38 @@ def test_fallback_preserves_an_existing_foreign_fire_state():
     burn.Stop(burn)
     assert target.tags["fire"] is True
     assert len(target.events) == 0
+
+
+def test_armour_break_is_owner_scoped_and_removed_cleanly():
+    lua, cls = load_component()
+    lua.execute("TUNING = { ETERNAL_HEART_ARMOR_BREAK_NORMAL=.30, ETERNAL_HEART_ARMOR_BREAK_BOSS=.15 }")
+    owner = lua.globals().make_owner(True)
+    stranger = lua.globals().make_owner(True)
+    target = lua.globals().make_target(False)
+    burn = cls(target)
+    burn.Start(burn, owner, owner)
+    fn = target.components.combat.fn
+    assert fn(target, owner, None) == 1.30
+    assert fn(target, stranger, None) == 1
+    target.tags["epic"] = True
+    assert fn(target, owner, None) == 1.15
+    burn.Stop(burn)
+    assert target.components.combat.fn is None
+
+
+def test_multiple_willows_keep_independent_eternal_ownership():
+    lua, cls = load_component()
+    first = lua.globals().make_owner(True)
+    second = lua.globals().make_owner(True)
+    target = lua.globals().make_target(False)
+    burn = cls(target)
+    burn.Start(burn, first, first)
+    burn.Start(burn, second, second)
+    fn = target.components.combat.fn
+    assert fn(target, first, None) == 1.30
+    assert fn(target, second, None) == 1.30
+    second.valid = False
+    assert burn.IsOwnerActive(burn) is True
+    assert burn.owner.IsValid(burn.owner) is True
+    assert fn(target, first, None) == 1.30
+    assert fn(target, second, None) == 1

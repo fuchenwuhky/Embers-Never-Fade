@@ -52,6 +52,15 @@ local function Section(label)
 end
 
 configuration_options = {
+    Section("永燃之心：灼甲与火免"),
+    Toggle("eternal_armor_break_enabled", "永燃灼甲", "永燃目标受到薇洛体系攻击时降低有效抗性，不放大全队伤害。", true),
+    Num("eternal_armor_break_normal", "普通目标破甲", "0到50%；仅在永燃期间生效。",0,.5,.05,.3,"%",100),
+    Num("eternal_armor_break_boss", "Boss破甲", "0到30%；不绕过无敌、锁血和阶段机制。",0,.3,.05,.15,"%",100),
+    Num("eternal_fireimmune_normal_damage", "火免目标伤害", "普通火免目标承受的兼容伤害比例。",0,1,.05,.75,"%",100),
+    Num("eternal_fireimmune_boss_damage", "火免Boss伤害", "龙蝇等火免Boss承受的兼容伤害比例。",0,1,.05,.5,"%",100),
+    Toggle("eternal_armor_break_bernie", "灼甲影响伯尼", "伯尼攻击可享受永燃灼甲。", true),
+    Toggle("eternal_armor_break_lunar", "灼甲影响月火", "月火普通伤害可享受永燃灼甲。", true),
+    Toggle("eternal_armor_break_shadow", "灼甲影响影火", "影火普通伤害可享受永燃灼甲。", true),
     Section("技能树与薇洛属性"),
     Toggle("skill_points", "技能点强化", "启用可配置技能点。", true),
     Num("skill_point_limit", "技能点数量", "原版最多15；强化最多24。",15,24,1,24),

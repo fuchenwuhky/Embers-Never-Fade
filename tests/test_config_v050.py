@@ -91,6 +91,27 @@ def test_eternal_shadow_fear_defaults_and_clamp():
     assert cfg["values"].ETERNAL_SHADOW_FEAR_DURATION == 8
 
 
+def test_eternal_armour_break_defaults_and_clamps():
+    cfg = load_config()
+    assert cfg.flags.ETERNAL_ARMOR_BREAK is True
+    assert cfg.flags.ETERNAL_ARMOR_BREAK_BERNIE is True
+    assert cfg["values"].ETERNAL_ARMOR_BREAK_NORMAL == .30
+    assert cfg["values"].ETERNAL_ARMOR_BREAK_BOSS == .15
+    assert cfg["values"].ETERNAL_FIREIMMUNE_NORMAL_DAMAGE == .75
+    assert cfg["values"].ETERNAL_FIREIMMUNE_BOSS_DAMAGE == .50
+
+    cfg = load_config({
+        "eternal_armor_break_normal": 9,
+        "eternal_armor_break_boss": -1,
+        "eternal_fireimmune_normal_damage": 5,
+        "eternal_fireimmune_boss_damage": -2,
+    })
+    assert cfg["values"].ETERNAL_ARMOR_BREAK_NORMAL == .50
+    assert cfg["values"].ETERNAL_ARMOR_BREAK_BOSS == 0
+    assert cfg["values"].ETERNAL_FIREIMMUNE_NORMAL_DAMAGE == 1
+    assert cfg["values"].ETERNAL_FIREIMMUNE_BOSS_DAMAGE == 0
+
+
 def test_legacy_lighter_level_is_still_loaded():
     for mode in ("vanilla", "enhanced", "bright"):
         cfg = load_config({"lighter_brightness_level": mode})
@@ -114,7 +135,7 @@ def test_modinfo_contains_all_seven_sections_and_new_keys():
     text = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
     for section in ("技能树与薇洛属性", "打火机", "伯尼", "火焰与法术", "余烬", "永燃之心：消耗与本体", "永燃之心：伯尼与特效"):
         assert f'Section("{section}")' in text
-    for key in ("willow_health", "lighter_radius_1", "bernie_combat", "lunar_fire_duration", "spell_cost_lunar", "ember_kill_priority_time", "native_spellbook_link", "r_spellbook_shortcut", "eternal_shadow_fear_enabled", "eternal_shadow_fear_duration", "eternal_lunar_gap", "eternal_shadow_gap"):
+    for key in ("willow_health", "lighter_radius_1", "bernie_combat", "lunar_fire_duration", "spell_cost_lunar", "ember_kill_priority_time", "native_spellbook_link", "r_spellbook_shortcut", "eternal_shadow_fear_enabled", "eternal_shadow_fear_duration", "eternal_armor_break_enabled", "eternal_armor_break_normal", "eternal_armor_break_boss", "eternal_fireimmune_normal_damage", "eternal_fireimmune_boss_damage", "eternal_lunar_gap", "eternal_shadow_gap"):
         assert f'"{key}"' in text
 
 
