@@ -16,6 +16,7 @@ local BERNIEALLEGIANCE = _G.BERNIEALLEGIANCE
 local CONFIG = require("et_config").Load(GetModConfigData)
 local CFG = CONFIG.flags
 local V = CONFIG.values
+local EmberRouting = require("et_ember_routing")
 
 PrefabFiles = { "et_ember_classified", "et_ember_pouch", "et_eternal_heart_fx" }
 
@@ -715,6 +716,27 @@ end
 
 AddPrefabPostInit("willow_ember", function(inst)
     if _G.TheWorld ~= nil and _G.TheWorld.ismastersim and inst.components.inventoryitem ~= nil then
+        local inventoryitem = inst.components.inventoryitem
+        local OldOnDropped = inventoryitem.OnDropped
+        inventoryitem.OnDropped = function(self, ...)
+            local owner = self:GetGrandOwner()
+            if owner ~= nil and owner.prefab == "willow" then
+                EmberRouting.MarkDropped(inst, owner, V.EMBER_TRANSFER_GRACE_TIME, GetTime())
+            end
+            return OldOnDropped(self, ...)
+        end
+
+        local stackable = inst.components.stackable
+        if stackable ~= nil then
+            local OldOnDeStack = stackable.ondestack
+            stackable:SetOnDeStack(function(newitem, olditem)
+                EmberRouting.CopyState(olditem, newitem)
+                if OldOnDeStack ~= nil then
+                    OldOnDeStack(newitem, olditem)
+                end
+            end)
+        end
+
         local OldOnDroppedFn = inst.components.inventoryitem.ondroppedfn
         inst.components.inventoryitem:SetOnDroppedFn(function(item, ...)
             item:RemoveTag("et_reservoir_hold")
@@ -854,6 +876,28 @@ end)
 -- Damage attribution and one-second Lunar Fire ticks.
 
 local Combat = require("components/combat")
+local SPELL_KILL_CREDIT_WINDOW = 2
+local function MarkWillowSpellSource(target, willow)
+    target._et_ember_spell_source = willow
+    target._et_ember_spell_source_until = GetTime() + SPELL_KILL_CREDIT_WINDOW
+    if target._et_ember_spell_source_task ~= nil then
+        target._et_ember_spell_source_task:Cancel()
+    end
+    target._et_ember_spell_source_task = target:DoTaskInTime(SPELL_KILL_CREDIT_WINDOW, function(victim)
+        victim._et_ember_spell_source = nil
+        victim._et_ember_spell_source_until = nil
+        victim._et_ember_spell_source_task = nil
+    end)
+end
+
+local function GetFreshSpellSource(victim)
+    if victim ~= nil and victim._et_ember_spell_source_until ~= nil
+        and GetTime() <= victim._et_ember_spell_source_until then
+        return EmberRouting.ResolveWillow(victim._et_ember_spell_source)
+    end
+    return nil
+end
+
 local function ApplyEternalBurn(target, owner, source)
     if not CFG.ETERNAL_HEART or not CFG.ETERNAL_BURN
         or target == nil
@@ -923,7 +967,7 @@ if not Combat._et_willow_spell_patched then
     function Combat:DoAttack(target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
         if (CFG.SPELL_KILL_EMBERS or CFG.LUNAR_FIRE_DAMAGE) and self.inst.prefab == "willow" and target ~= nil and weapon ~= nil then
             if weapon.prefab == "flamethrower_fx" or weapon:HasTag("willow_shadow_flame") then
-                target._et_ember_spell_source = self.inst
+                MarkWillowSpellSource(target, self.inst)
                 target._embersource = self.inst
             end
             if CFG.LUNAR_FIRE_DAMAGE and weapon.prefab == "flamethrower_fx" then
@@ -991,43 +1035,15 @@ embercommon.SpawnEmberAt = function(x, y, z, victim, marksource)
         ember._embersource = victim ~= nil and victim._embersource or nil
     end
     if victim ~= nil then
-        local owner = victim._et_ember_spell_source or victim._embersource
-        if owner ~= nil and owner.prefab == "willow" then
-            ember._et_absorb_owner = owner
-        end
+        local owner = GetFreshSpellSource(victim)
+            or EmberRouting.ResolveWillow(victim._embersource)
+        EmberRouting.MarkPriority(ember, owner, V.EMBER_KILL_PRIORITY_TIME, GetTime())
     end
     ember.Transform:SetPosition(x, y, z)
 end
 end
 
 local EMBER_CREATURE_TAGS = { "animal", "character", "largecreature", "monster", "smallcreature" }
-
-local function IsValidEmberOwner(player)
-    return player ~= nil
-        and player:IsValid()
-        and player.prefab == "willow"
-        and not player:HasTag("playerghost")
-        and player.components.health ~= nil
-        and not player.components.health:IsDead()
-        and (player.components.et_ember_storage ~= nil or player.components.inventory ~= nil)
-        and player.components.skilltreeupdater ~= nil
-        and player.components.skilltreeupdater:IsActivated("willow_embers")
-end
-
-local function FindNearestWillow(inst)
-    local x, y, z = inst.Transform:GetWorldPosition()
-    local best, bestdsq
-    for _, player in ipairs(AllPlayers) do
-        if IsValidEmberOwner(player) then
-            local dsq = player:GetDistanceSqToPoint(x, y, z)
-            if dsq <= EMBER_ABSORB_RANGE * EMBER_ABSORB_RANGE and (bestdsq == nil or dsq < bestdsq) then
-                best = player
-                bestdsq = dsq
-            end
-        end
-    end
-    return best
-end
 
 local StartEmberAttraction
 local function QueueEmberAttraction(inst, delay)
@@ -1051,20 +1067,15 @@ StartEmberAttraction = function(inst)
         return
     end
 
-    local owner = IsValidEmberOwner(inst._et_absorb_owner) and inst._et_absorb_owner or FindNearestWillow(inst)
+    local owner = EmberRouting.SelectOwner(inst, AllPlayers, GetTime(), EMBER_ABSORB_RANGE)
     if owner == nil then
-        QueueEmberAttraction(inst)
+        QueueEmberAttraction(inst, .25)
         return
     end
 
+    local nextretarget = 0
     inst._et_attract_task = inst:DoPeriodicTask(.05, function()
         if not inst:IsValid() then
-            return
-        end
-        if not IsValidEmberOwner(owner) then
-            inst._et_attract_task:Cancel()
-            inst._et_attract_task = nil
-            QueueEmberAttraction(inst)
             return
         end
         if inst.components.inventoryitem ~= nil and inst.components.inventoryitem:IsHeld() then
@@ -1073,10 +1084,35 @@ StartEmberAttraction = function(inst)
             return
         end
 
+        local now = GetTime()
+        if now >= nextretarget or not EmberRouting.IsEligible(owner) then
+            owner = EmberRouting.SelectOwner(inst, AllPlayers, now, EMBER_ABSORB_RANGE)
+            nextretarget = now + .2
+            if owner == nil then
+                inst._et_attract_task:Cancel()
+                inst._et_attract_task = nil
+                QueueEmberAttraction(inst, .25)
+                return
+            end
+        end
+
         local x, y, z = inst.Transform:GetWorldPosition()
         local ox, oy, oz = owner.Transform:GetWorldPosition()
         local dx, dz = ox - x, oz - z
         local dsq = dx * dx + dz * dz
+        if dsq > EMBER_ABSORB_RANGE * EMBER_ABSORB_RANGE then
+            owner = EmberRouting.SelectOwner(inst, AllPlayers, now, EMBER_ABSORB_RANGE)
+            nextretarget = now + .2
+            if owner == nil then
+                inst._et_attract_task:Cancel()
+                inst._et_attract_task = nil
+                QueueEmberAttraction(inst, .25)
+                return
+            end
+            ox, oy, oz = owner.Transform:GetWorldPosition()
+            dx, dz = ox - x, oz - z
+            dsq = dx * dx + dz * dz
+        end
         if dsq <= 1 then
             local storage = CFG.EMBER_STORAGE and owner.components.et_ember_storage or nil
             if storage ~= nil then
@@ -1446,7 +1482,7 @@ local function OnWillowEntityDeath(inst, data)
         return
     end
     local victim = data ~= nil and data.inst or nil
-    if victim == nil or not victim:IsValid() or victim._et_ember_spell_source ~= inst or victim.noembertask ~= nil then
+    if victim == nil or not victim:IsValid() or GetFreshSpellSource(victim) ~= inst or victim.noembertask ~= nil then
         return
     end
     if inst.components.skilltreeupdater == nil or not inst.components.skilltreeupdater:IsActivated("willow_embers") then
@@ -1460,9 +1496,60 @@ local function OnWillowEntityDeath(inst, data)
     embercommon.SpawnEmbersAt(victim, embercommon.GetNumEmbers(victim))
 end
 
+local function GetDedicatedEmberSpellbook(player)
+    if player == nil then return nil end
+    if _G.TheWorld ~= nil and _G.TheWorld.ismastersim
+        and player.components ~= nil and player.components.et_ember_storage ~= nil then
+        local container = player.components.et_ember_storage:GetContainer()
+        return container ~= nil and container:GetItemInSlot(1) or nil
+    end
+    local classified = player._et_ember_classified
+    local pouch = classified ~= nil and classified:IsValid() and classified._pouch:value() or nil
+    local container = pouch ~= nil and pouch.replica.container or nil
+    return container ~= nil and container:GetItemInSlot(1) or nil
+end
+
+if CFG.R_SPELLBOOK_SHORTCUT
+    and _G.AddKeyDownHandler ~= nil
+    and (_G.TheNet == nil or not _G.TheNet:IsDedicated()) then
+    _G.AddKeyDownHandler(_G.KEY_R, function()
+        local player = _G.ThePlayer
+        local hud = player ~= nil and player.HUD or nil
+        local controller = player ~= nil and player.components.playercontroller or nil
+        if player == nil or player.prefab ~= "willow" or player:HasTag("playerghost")
+            or hud == nil or controller == nil or hud:HasInputFocus()
+            or _G.TheFrontEnd:GetActiveScreen() ~= hud
+            or _G.TheInput:IsKeyDown(_G.KEY_CTRL)
+            or _G.TheInput:IsKeyDown(_G.KEY_SHIFT)
+            or _G.TheInput:IsKeyDown(_G.KEY_ALT) then
+            return
+        end
+        if hud:GetCurrentOpenSpellBook() ~= nil then
+            -- CLOSESPELLBOOK is client-only in the vanilla controller path.
+            -- Closing the existing wheel directly also handles the edge case
+            -- where a pocket ember and the dedicated-slot ember both exist.
+            hud:CloseSpellWheel()
+        else
+            controller:DoCharacterCommandWheelButton()
+        end
+    end)
+end
+
 AddPlayerPostInit(function(inst)
     if inst.prefab ~= "willow" then
         return
+    end
+
+    if CFG.NATIVE_SPELLBOOK_LINK then
+        local OldGetLinkedSpellbook = inst.getlinkedspellbookfn
+        inst.getlinkedspellbookfn = function(player)
+            local ember = GetDedicatedEmberSpellbook(player)
+            if ember ~= nil and ember:IsValid() and ember.components.spellbook ~= nil
+                and ember.components.spellbook:CanBeUsedBy(player) then
+                return ember
+            end
+            return OldGetLinkedSpellbook ~= nil and OldGetLinkedSpellbook(player) or nil
+        end
     end
 
     if _G.TheWorld ~= nil and _G.TheWorld.ismastersim then

@@ -28,6 +28,15 @@ def test_fake_slot_rpc_and_proxy_paths_are_not_registered():
     assert "EnsureLinkedSpellBookFn" not in main
 
 
+def test_spellbook_shortcuts_use_the_native_command_wheel_path():
+    main = read("modmain.lua")
+    assert "getlinkedspellbookfn" in main
+    assert "DoCharacterCommandWheelButton" in main
+    assert "AddKeyDownHandler(_G.KEY_R" in main
+    assert ".components.spellbook:OpenSpellBook(" not in main
+    assert "SendModRPCToServer" not in main
+
+
 def test_controller_navigation_uses_the_real_slot_widget():
     main = read("modmain.lua")
     assert "GetInventoryLists" in main

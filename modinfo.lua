@@ -135,6 +135,10 @@ configuration_options = {
     Toggle("ember_storage", "专属无限余烬槽", "原生单格容器。", true),
     Toggle("ember_attraction", "自动吸取", "与专属槽开关相互独立。", true),
     Num("ember_absorb_range", "自动吸取范围", "5到40。",5,40,5,20),
+    Num("ember_kill_priority_time", "击杀者优先时间", "整批余烬短暂优先击杀者；0表示完全按最近距离。",0,5,.5,2,"秒"),
+    Num("ember_transfer_grace_time", "转交防回吸时间", "主动丢弃后，原持有者暂时不会自动吸回。",0,5,.5,2,"秒"),
+    Toggle("native_spellbook_link", "原生快捷施法入口", "接入原版角色指令轮及手柄流程。", true),
+    Toggle("r_spellbook_shortcut", "R键打开法术书", "使用原版角色指令轮流程打开或关闭余烬法术书。", true),
 
     Section("永燃之心：消耗与本体"),
     Toggle("eternal_heart", "启用永燃之心", "将火焰狂热改造为持续形态。", true),
