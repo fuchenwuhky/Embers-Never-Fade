@@ -92,6 +92,7 @@ local InventoryItem = require("components/inventoryitem")
 if not InventoryItem._et_ember_pouch_put_patch then
     InventoryItem._et_ember_pouch_put_patch = true
     local OldOnPutInInventory = InventoryItem.OnPutInInventory
+    local OldOnRemoved = InventoryItem.OnRemoved
     function InventoryItem:OnPutInInventory(owner)
         if self.inst.prefab ~= "willow_ember"
             or owner == nil
@@ -126,6 +127,17 @@ if not InventoryItem._et_ember_pouch_put_patch then
                 item:PushEvent("onownerputininventory", owner)
             end
         end
+    end
+
+    function InventoryItem:OnRemoved(...)
+        local owner = self.owner
+        local leavingpouch = self.inst.prefab == "willow_ember"
+            and owner ~= nil and owner:HasTag("et_ember_pouch")
+        local result = OldOnRemoved(self, ...)
+        if leavingpouch and self.inst:IsValid() then
+            self.inst.persists = true
+        end
+        return result
     end
 end
 

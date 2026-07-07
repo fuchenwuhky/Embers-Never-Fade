@@ -3,6 +3,7 @@ local EmberStorage = Class(function(self, inst)
     self.pouch = nil
     self.classified = nil
     self.pending_count = nil
+    self.last_count = 0
     self.disabled = inst._et_ember_storage_disabled == true
     if not self.disabled then
         inst:DoTaskInTime(0, function() self:EnsurePouch() end)
@@ -26,6 +27,22 @@ function EmberStorage:EnsurePouch()
         pouch.replica.container.classified.Network:SetClassifiedTarget(self.inst)
     end
     self.pouch = pouch
+    pouch:ListenForEvent("itemget", function(containerinst, data)
+        local item = data ~= nil and data.item or nil
+        if item ~= nil and item.prefab == "willow_ember" then
+            item.persists = false
+        end
+        self.last_count = self:GetCount()
+    end)
+    pouch:ListenForEvent("itemlose", function(containerinst, data)
+        local item = data ~= nil and data.prev_item or nil
+        if item ~= nil and item:IsValid() and item.prefab == "willow_ember" then
+            -- Once the item leaves the hidden pouch it must return to normal
+            -- inventory/world persistence.
+            item.persists = true
+        end
+        self.last_count = self:GetCount()
+    end)
 
     if self.classified == nil or not self.classified:IsValid() then
         self.classified = SpawnPrefab("et_ember_classified")
@@ -41,9 +58,13 @@ function EmberStorage:EnsurePouch()
         if ember ~= nil then
             ember.components.stackable:SetStackSize(self.pending_count)
             pouch.components.container:GiveItem(ember, 1)
+            -- The component count is the canonical cross-shard save. Never
+            -- let the hidden real item persist independently on the old shard.
+            ember.persists = false
         end
-        self.pending_count = nil
+        self.last_count = self.pending_count
     end
+    self.pending_count = nil
     self.inst:PushEvent("et_ember_pouch_dirty")
     return pouch
 end
@@ -54,9 +75,13 @@ function EmberStorage:GetContainer()
 end
 
 function EmberStorage:GetCount()
-    local container = self:GetContainer()
+    local container = self.pouch ~= nil and self.pouch:IsValid()
+        and self.pouch.components.container or nil
     local item = container ~= nil and container:GetItemInSlot(1) or nil
-    return item ~= nil and item.components.stackable ~= nil and item.components.stackable:StackSize() or (item ~= nil and 1 or 0)
+    local count = item ~= nil and item.components.stackable ~= nil
+        and item.components.stackable:StackSize() or (item ~= nil and 1 or 0)
+    if container ~= nil then self.last_count = count end
+    return container ~= nil and count or math.max(self.pending_count or 0, self.last_count or 0)
 end
 
 function EmberStorage:Has(amount)
@@ -66,7 +91,13 @@ end
 function EmberStorage:GiveItem(item)
     if item == nil or not item:IsValid() or item.prefab ~= "willow_ember" then return false end
     local container = self:GetContainer()
-    return container ~= nil and container:GiveItem(item, 1, nil, false) or false
+    local accepted = container ~= nil and container:GiveItem(item, 1, nil, false) or false
+    if accepted then
+        local stored = container:GetItemInSlot(1)
+        if stored ~= nil then stored.persists = false end
+        self.last_count = self:GetCount()
+    end
+    return accepted
 end
 
 function EmberStorage:Add(amount)
@@ -86,11 +117,15 @@ function EmberStorage:Consume(amount)
     local container = self:GetContainer()
     if container == nil or not self:Has(amount) then return false end
     container:ConsumeByName("willow_ember", amount)
+    self.last_count = self:GetCount()
     return true
 end
 
 function EmberStorage:OnSave()
     if self.disabled then return nil end
+    -- OnSave is called during shard migration. It must be read-only: spawning
+    -- a replacement pouch here can race player despawn and lose/duplicate its
+    -- contents between Master and Caves.
     local count = self:GetCount()
     return count > 0 and { count = count } or nil
 end
@@ -98,6 +133,7 @@ end
 function EmberStorage:OnLoad(data)
     -- `count` is intentionally compatible with the former reservoir component.
     self.pending_count = data ~= nil and math.max(0, math.floor(data.count or 0)) or 0
+    self.last_count = self.pending_count
     if self.disabled then
         local count = self.pending_count
         self.pending_count = nil

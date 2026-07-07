@@ -19,6 +19,24 @@ local function Attach(inst)
     end
 end
 
+local function RetryAttach(inst)
+    if inst._et_attach_task ~= nil then return end
+    local attempts = 0
+    inst._et_attach_task = inst:DoPeriodicTask(.1, function()
+        attempts = attempts + 1
+        local owner = inst._owner:value()
+        local pouch = inst._pouch:value()
+        if owner ~= nil and pouch ~= nil and pouch.replica.container ~= nil then
+            Attach(inst)
+            inst._et_attach_task:Cancel()
+            inst._et_attach_task = nil
+        elseif attempts >= 50 then
+            inst._et_attach_task:Cancel()
+            inst._et_attach_task = nil
+        end
+    end)
+end
+
 local function Dirty(inst)
     local owner = inst._owner:value()
     if owner ~= nil then
@@ -38,6 +56,9 @@ local function fn()
     if not TheWorld.ismastersim then
         inst:ListenForEvent("et_ember_owner_dirty", Attach)
         inst:ListenForEvent("et_ember_pouch_net_dirty", Dirty)
+        -- Initial net values can arrive before the inventory HUD finishes
+        -- rebuilding during shard travel, so do not rely on one dirty event.
+        inst:DoTaskInTime(0, RetryAttach)
     end
     inst.persists = false
     return inst

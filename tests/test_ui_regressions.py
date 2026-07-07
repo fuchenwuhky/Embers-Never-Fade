@@ -106,3 +106,24 @@ def test_prefilled_pouch_refreshes_after_hud_creation():
     assert "invbar.et_ember_slot:RefreshTile()" in main
     widget = read("scripts/widgets/etemberslot.lua")
     assert "ItemTile.sSetImageFromItem(self.tile.image, item)" in widget
+
+
+def test_shard_travel_uses_component_count_as_the_only_persistent_copy():
+    storage = read("scripts/components/et_ember_storage.lua")
+    main = read("modmain.lua")
+    assert "self.last_count" in storage
+    assert "item.persists = false" in storage
+    assert "self.inst.persists = true" in main
+    savebody = storage.split("function EmberStorage:OnSave()", 1)[1].split(
+        "function EmberStorage:OnLoad", 1
+    )[0]
+    assert "EnsurePouch" not in savebody
+    assert "SpawnPrefab" not in savebody
+
+
+def test_classified_retries_binding_after_shard_hud_rebuild():
+    classified = read("scripts/prefabs/et_ember_classified.lua")
+    assert "local function RetryAttach" in classified
+    assert "DoPeriodicTask(.1" in classified
+    assert "attempts >= 50" in classified
+    assert "inst:DoTaskInTime(0, RetryAttach)" in classified

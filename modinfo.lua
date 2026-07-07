@@ -31,12 +31,14 @@ local function Toggle(name, label, hover, default)
     return { name=name, label=label, hover=hover, options=ON_OFF, default=default ~= false }
 end
 local function Options(minimum, maximum, step, suffix, mult, reverse)
-    local out, count = {}, math.floor((maximum - minimum) / step + .5)
+    local rawcount = (maximum - minimum) / step + .5
+    local out, count = {}, rawcount - rawcount % 1
     for i=0,count do
         local n = reverse and (maximum - i * step) or (minimum + i * step)
         n = tonumber(string.format("%.6f", n))
         local shown = n * (mult or 1)
-        local text = math.floor(shown) == shown and tostring(math.floor(shown)) or string.format("%.2f", shown):gsub("0+$", ""):gsub("%.$", "")
+        local integer = shown - shown % 1
+        local text = integer == shown and tostring(integer) or string.format("%.2f", shown):gsub("0+$", ""):gsub("%.$", "")
         out[#out+1] = { description=text..(suffix or ""), data=n }
     end
     return out
