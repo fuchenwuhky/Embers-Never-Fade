@@ -108,6 +108,20 @@ def test_normal_target_uses_real_burnable_and_extends_it():
     assert target.components.burnable.extinguishes == 1
 
 
+def test_burnable_stop_preserves_foreign_preexisting_fire():
+    lua, cls = load_component()
+    owner = lua.globals().make_owner(True)
+    target = lua.globals().make_target(False)
+    target.components.burnable.burning = True
+    burn = cls(target)
+    burn.Start(burn, owner, owner)
+    assert target.components.burnable.ignites == 0
+    assert target.components.burnable.extends == 1
+    burn.Stop(burn)
+    assert target.components.burnable.burning is True
+    assert target.components.burnable.extinguishes is None
+
+
 def test_fireimmune_fallback_pushes_ignite_and_fire_damage_state():
     lua, cls = load_component()
     owner = lua.globals().make_owner(True)

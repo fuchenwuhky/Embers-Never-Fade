@@ -219,12 +219,14 @@ if CFG.ETERNAL_HEART then
         attacked = "hit", knockback = "hit", startled = "hit", repelled = "hit",
         snared = "pin",
         knockedout = "sleep", freeze = "freeze", pinned = "pin",
+        startle = "fear", epicscare = "fear", panic = "fear",
     }
     local function BlocksControl(kind)
         return (kind == "hit" and CFG.ETERNAL_HITSTUN_IMMUNITY)
             or (kind == "sleep" and CFG.ETERNAL_SLEEP_IMMUNITY)
             or (kind == "freeze" and CFG.ETERNAL_FREEZE_IMMUNITY)
             or (kind == "pin" and CFG.ETERNAL_PIN_IMMUNITY)
+            or kind == "fear"
     end
 
     local function PatchEternalHeartStategraph(sg)
@@ -930,6 +932,7 @@ local function ApplyEternalShadowFear(target, willow)
         or willow.components.combat ~= nil and willow.components.combat:IsAlly(target) then
         return
     end
+    target.components.health:DoFireDamage(0, willow, false)
     target:PushEvent("epicscare", {
         scarer = willow,
         duration = TUNING.ETERNAL_HEART_SHADOW_FEAR_DURATION or 3,
@@ -1007,7 +1010,6 @@ if not Combat._et_willow_spell_patched then
             and self.inst.prefab == "willow"
             and target ~= nil and weapon ~= nil
             and weapon:HasTag("willow_shadow_flame")
-            and not self.AOEarc
             and self:CanHitTarget(target, weapon)
         if (CFG.SPELL_KILL_EMBERS or CFG.LUNAR_FIRE_DAMAGE) and self.inst.prefab == "willow" and target ~= nil and weapon ~= nil then
             if weapon.prefab == "flamethrower_fx" or weapon:HasTag("willow_shadow_flame") then
@@ -1031,7 +1033,7 @@ if not Combat._et_willow_spell_patched then
             end
         end
         local result = OldDoAttack(self, target, weapon, projectile, stimuli, instancemult, instrangeoverride, instpos)
-        if eternalshadowfear then
+        if eternalshadowfear and result ~= false then
             ApplyEternalShadowFear(target, self.inst)
         end
         return result
@@ -1450,6 +1452,36 @@ local function RefreshDualBernie(inst)
     end
 end
 
+local function IsBernieTauntable(bernie, target)
+    local combat = target ~= nil and target.components.combat or nil
+    if target == nil
+        or target.components.health ~= nil and target.components.health:IsDead()
+        or combat == nil
+        or combat:TargetIs(bernie)
+        or not combat:CanTarget(bernie) then
+        return false
+    end
+
+    if target:HasTag("shadowcreature") then
+        return true
+    end
+
+    local leader = bernie.bernieleader
+    local updater = leader ~= nil and leader.components.skilltreeupdater or nil
+    if updater ~= nil and updater:IsActivated("willow_bernieai")
+        and target:HasTag("hostile")
+        and (target:HasTag("brightmare")
+            or target:HasTag("lunar_aligned")
+            or target:HasTag("shadow_aligned")) then
+        return true
+    end
+
+    local current = combat.target
+    return current ~= nil
+        and (current:HasTag("player")
+            or current:HasTag("companion") and current.prefab ~= bernie.prefab)
+end
+
 AddPrefabPostInit("bernie_big", function(inst)
     if _G.TheWorld == nil or not _G.TheWorld.ismastersim then
         return
@@ -1468,7 +1500,7 @@ AddPrefabPostInit("bernie_big", function(inst)
             if bernie.components.health == nil or bernie.components.health:IsDead() then return end
             local x,y,z = bernie.Transform:GetWorldPosition()
             for _, target in ipairs(TheSim:FindEntities(x,y,z,V.BERNIE_TAUNT_RADIUS,{"_combat"},{"INLIMBO","player","companion","epic","notaunt"},{"locomotor","lunarthrall_plant"})) do
-                if target.components.combat ~= nil and not target.components.combat:TargetIs(bernie) then
+                if IsBernieTauntable(bernie, target) then
                     target.components.combat:SetTarget(bernie)
                 end
             end

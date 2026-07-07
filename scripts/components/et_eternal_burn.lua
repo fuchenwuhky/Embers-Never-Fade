@@ -9,6 +9,7 @@ local EternalBurn = Class(function(self, inst)
     self.fireimmune = false
     self.armourbreakfn = nil
     self.hadfiretag = false
+    self.startedburning = false
     self.stopping = false
 end)
 
@@ -106,10 +107,14 @@ function EternalBurn:Start(owner, source)
     if self.fallback then
         self:StartFallback()
     else
-        if not burnable:IsBurning() then
+        local wasburning = burnable:IsBurning()
+        if not wasburning then
             burnable:Ignite(nil, self.source, owner)
         end
         if burnable:IsBurning() then
+            if not wasburning then
+                self.startedburning = true
+            end
             burnable:ExtendBurning()
         end
     end
@@ -183,6 +188,9 @@ function EternalBurn:Maintain()
         else
             if not burnable:IsBurning() then
                 burnable:Ignite(nil, self.source, self.owner)
+                if burnable:IsBurning() then
+                    self.startedburning = true
+                end
             end
             if burnable:IsBurning() then
                 burnable:ExtendBurning()
@@ -214,9 +222,10 @@ function EternalBurn:Stop()
     end
     self.hadfiretag = false
     local burnable = self.inst.components.burnable
-    if burnable ~= nil and burnable:IsBurning() then
+    if self.startedburning and burnable ~= nil and burnable:IsBurning() then
         burnable:Extinguish()
     end
+    self.startedburning = false
     self.owner = nil
     self.source = nil
     self.owners = {}

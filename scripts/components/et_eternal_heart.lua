@@ -14,6 +14,7 @@ local EternalHeart = Class(function(self, inst)
     self.lunarendtask = nil
     self.boostedbernies = {}
     self.bernietaunttask = nil
+    self.had_firefrenzy_tag = false
 
     inst:ListenForEvent("death", function() self:Stop("death") end)
     inst:ListenForEvent("ms_becameghost", function() self:Stop("ghost") end)
@@ -40,7 +41,9 @@ function EternalHeart:Start()
 
     self.active = true
     self.elapsed = 0
+    self.had_firefrenzy_tag = self.inst:HasTag("firefrenzy")
     self.inst:AddTag("et_eternal_heart")
+    self.inst:AddTag("firefrenzy")
 
     if self.inst.components.locomotor ~= nil then
         self.inst.components.locomotor:SetExternalSpeedMultiplier(
@@ -408,6 +411,10 @@ function EternalHeart:Stop(reason)
     self.active = false
     self.elapsed = 0
     self.inst:RemoveTag("et_eternal_heart")
+    if not self.had_firefrenzy_tag then
+        self.inst:RemoveTag("firefrenzy")
+    end
+    self.had_firefrenzy_tag = false
 
     if self.inst.components.locomotor ~= nil then
         self.inst.components.locomotor:RemoveExternalSpeedMultiplier(self.inst, SPEED_KEY)

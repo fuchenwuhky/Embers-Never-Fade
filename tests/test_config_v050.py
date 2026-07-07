@@ -141,7 +141,21 @@ def test_modinfo_contains_all_seven_sections_and_new_keys():
 
 def test_eternal_shadow_fear_uses_vanilla_scare_event_and_immunities():
     main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
+    assert "target.components.health:DoFireDamage(0, willow, false)" in main
     assert 'target:PushEvent("epicscare"' in main
     assert 'weapon:HasTag("willow_shadow_flame")' in main
+    assert "not self.AOEarc" not in main
     assert 'target:HasAnyTag("epic", "player", "companion", "INLIMBO", "notarget")' in main
     assert "heart:IsActive()" in main
+
+
+def test_p0_audit_contracts_are_covered():
+    main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
+    modinfo = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
+    assert "local function IsBernieTauntable" in main
+    assert 'updater:IsActivated("willow_bernieai")' in main
+    assert 'target:HasTag("hostile")' in main
+    assert 'startle = "fear"' in main
+    assert 'epicscare = "fear"' in main
+    assert 'self.inst:AddTag("firefrenzy")' in (ROOT / "scripts/components/et_eternal_heart.lua").read_text(encoding="utf-8")
+    assert "按原版月火每秒命中节奏结算" in modinfo

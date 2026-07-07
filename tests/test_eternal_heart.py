@@ -106,6 +106,7 @@ def test_start_drain_escalation_and_stop_cleanup():
     assert heart.Start(heart) is True
     assert heart.IsActive(heart) is True
     assert inst.tags["et_eternal_heart"] is True
+    assert inst.tags["firefrenzy"] is True
     assert inst.components.locomotor.value == 1.25
 
     for _ in range(30):
@@ -120,8 +121,21 @@ def test_start_drain_escalation_and_stop_cleanup():
     assert heart.Stop(heart, "test") is True
     assert heart.IsActive(heart) is False
     assert inst.tags["et_eternal_heart"] is None
+    assert inst.tags["firefrenzy"] is None
     assert inst.components.locomotor.value is None
     assert inst.components.grogginess.immune is False
+
+
+def test_stop_preserves_preexisting_firefrenzy_tag():
+    lua, component_class = load_component()
+    inst = lua.globals().make_inst(100)
+    inst.tags["firefrenzy"] = True
+    heart = component_class(inst)
+    inst.components.et_eternal_heart = heart
+
+    heart.Start(heart)
+    heart.Stop(heart, "test")
+    assert inst.tags["firefrenzy"] is True
 
 
 def test_spell_lock_restarts_three_seconds_after_effect():
