@@ -12,6 +12,22 @@ local function PreparePouch(inst, owner)
         -- AttachOpener would also register.
         container.opener = inst
         container._isopen = true
+        -- DetachOpener ends by calling Close(), which on the client touches
+        -- ThePlayer.HUD. During shard migration the HUD/player can already be
+        -- tearing down, and vanilla PushEvent_Internal dispatches callbacks
+        -- without pcall, so an error there propagates into the C entity-removal
+        -- path and hard-crashes the client. Wrap the vanilla method so either
+        -- entry point (this listener and Container:OnRemoveEntity) is guarded.
+        local OldDetachOpener = container.DetachOpener
+        container.DetachOpener = function(self)
+            if self.ondetachopener == nil and self.opener == nil then
+                return
+            end
+            local ok, err = pcall(OldDetachOpener, self)
+            if not ok then
+                print("[et_ember] container_replica:DetachOpener error: "..tostring(err))
+            end
+        end
         container.ondetachopener = function() container:DetachOpener() end
         pouch:ListenForEvent("onremove", container.ondetachopener, inst)
     end
