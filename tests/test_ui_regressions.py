@@ -40,18 +40,21 @@ def test_spellbook_shortcuts_use_the_native_command_wheel_path():
 
 
 def test_r_shortcut_does_not_trigger_strict_mode_on_dedicated_servers():
-    # DST strict.lua installs __index on _G itself, so `_G.AddKeyDownHandler`
-    # raises "variable 'AddKeyDownHandler' is not declared" on dedicated
-    # servers where the function is never injected. The dedicated-server guard
-    # must come BEFORE any AddKeyDownHandler read, and the existence test must
-    # use rawget to bypass the __index metamethod.
+    # DST strict.lua installs __index on _G itself, so any read of
+    # AddKeyDownHandler (bare or via _G.) raises "variable 'AddKeyDownHandler'
+    # is not declared" on dedicated servers where it is never injected.
+    # `rawget` is NOT exposed as a bare global in the mod sandbox (only
+    # `_G.rawget` is), so a bare rawget() call crashes. The dedicated-server
+    # guard must come first so the name is never touched there; on clients
+    # AddKeyDownHandler is a declared global and is called bare.
     main = read("modmain.lua")
     block = main.split("if CFG.R_SPELLBOOK_SHORTCUT", 1)[1]
-    block = block.split("end)", 1)[0] if "end)" in block else block[:400]
-    guard = block.split("_G.AddKeyDownHandler(")[0]
-    assert "not _G.TheNet:IsDedicated()" in guard
-    assert 'rawget(_G, "AddKeyDownHandler")' in guard
-    assert "_G.AddKeyDownHandler ~= nil" not in main
+    block = block.split("\nend\n", 1)[0]
+    head = block.split("AddKeyDownHandler(")[0]
+    assert "not _G.TheNet:IsDedicated()" in head
+    assert "rawget" not in block
+    assert "_G.AddKeyDownHandler" not in block
+    assert "AddKeyDownHandler(_G.KEY_R" in block
 
 
 def test_controller_navigation_uses_the_real_slot_widget():
