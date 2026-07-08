@@ -1622,8 +1622,8 @@ if CFG.NATIVE_SPELLBOOK_LINK
 end
 
 if CFG.R_SPELLBOOK_SHORTCUT
-    and _G.AddKeyDownHandler ~= nil
-    and (_G.TheNet == nil or not _G.TheNet:IsDedicated()) then
+    and (_G.TheNet == nil or not _G.TheNet:IsDedicated())
+    and rawget(_G, "AddKeyDownHandler") ~= nil then
     _G.AddKeyDownHandler(_G.KEY_R, function()
         local player = _G.ThePlayer
         local hud = player ~= nil and player.HUD or nil
