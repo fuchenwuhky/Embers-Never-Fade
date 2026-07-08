@@ -1623,15 +1623,14 @@ end
 
 if CFG.R_SPELLBOOK_SHORTCUT
     and (_G.TheNet == nil or not _G.TheNet:IsDedicated()) then
-    -- AddKeyDownHandler is a client-side global injected by input.lua; it does
-    -- not exist on dedicated servers, where reading it (even through the
-    -- global table) trips strict.lua's __index on _G. The dedicated-server
-    -- guard above must come first so we never touch the name there. On clients
-    -- it is a declared global, so call it bare -- probing existence via the
-    -- table-access builtin is not an option either (it is not exposed as a
-    -- bare global in the mod sandbox, and reading the name through the global
-    -- table would also trip strict).
-    AddKeyDownHandler(_G.KEY_R, function()
+    -- AddKeyDownHandler is NOT a global -- it is a method on the Input
+    -- component (scripts/input.lua: Input:AddKeyDownHandler(key, fn)), so it
+    -- must be called as TheInput:AddKeyDownHandler(...). The dedicated-server
+    -- guard above must come first: on dedicated servers TheInput/AddKeyDownHandler
+    -- do not exist, and reading the name (even through _G.) trips strict.lua's
+    -- __index on _G. On clients TheInput is a declared global and the method
+    -- exists, so this is safe.
+    _G.TheInput:AddKeyDownHandler(_G.KEY_R, function()
         local player = _G.ThePlayer
         local hud = player ~= nil and player.HUD or nil
         local controller = player ~= nil and player.components.playercontroller or nil

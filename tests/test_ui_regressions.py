@@ -40,13 +40,12 @@ def test_spellbook_shortcuts_use_the_native_command_wheel_path():
 
 
 def test_r_shortcut_does_not_trigger_strict_mode_on_dedicated_servers():
-    # DST strict.lua installs __index on _G itself, so any read of
-    # AddKeyDownHandler (bare or via _G.) raises "variable 'AddKeyDownHandler'
-    # is not declared" on dedicated servers where it is never injected.
-    # `rawget` is NOT exposed as a bare global in the mod sandbox (only
-    # `_G.rawget` is), so a bare rawget() call crashes. The dedicated-server
-    # guard must come first so the name is never touched there; on clients
-    # AddKeyDownHandler is a declared global and is called bare.
+    # AddKeyDownHandler is NOT a global -- it is a method on the Input
+    # component (scripts/input.lua: Input:AddKeyDownHandler), so it must be
+    # called as TheInput:AddKeyDownHandler(...). A bare AddKeyDownHandler(...)
+    # call is a nil global and crashes mod load. The dedicated-server guard
+    # must come first so the name is never touched on dedicated servers
+    # (strict.lua's __index on _G would otherwise raise "is not declared").
     main = read("modmain.lua")
     block = main.split("if CFG.R_SPELLBOOK_SHORTCUT", 1)[1]
     block = block.split("\nend\n", 1)[0]
@@ -54,7 +53,10 @@ def test_r_shortcut_does_not_trigger_strict_mode_on_dedicated_servers():
     assert "not _G.TheNet:IsDedicated()" in head
     assert "rawget" not in block
     assert "_G.AddKeyDownHandler" not in block
-    assert "AddKeyDownHandler(_G.KEY_R" in block
+    # The bare call form (AddKeyDownHandler at line start) is a nil global and
+    # crashes mod load; the method form _G.TheInput:AddKeyDownHandler is required.
+    assert "\n    AddKeyDownHandler(_G.KEY_R" not in block
+    assert "_G.TheInput:AddKeyDownHandler(_G.KEY_R" in block
 
 
 def test_controller_navigation_uses_the_real_slot_widget():
