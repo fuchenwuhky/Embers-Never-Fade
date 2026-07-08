@@ -1589,6 +1589,38 @@ local function GetDedicatedEmberSpellbook(player)
     return container ~= nil and container:GetItemInSlot(1) or nil
 end
 
+local function TryOpenDedicatedEmberSpellbook(player)
+    local hud = player ~= nil and player.HUD or nil
+    local ember = GetDedicatedEmberSpellbook(player)
+    local spellbook = ember ~= nil and ember:IsValid()
+        and ember.components ~= nil and ember.components.spellbook or nil
+    if hud == nil or spellbook == nil or not spellbook:CanBeUsedBy(player) then
+        return false
+    end
+    ember:PushEvent("willow_ember._updatespells")
+    if hud:GetCurrentOpenSpellBook() == ember then
+        hud:CloseSpellWheel()
+    else
+        spellbook:OpenSpellBook(player)
+    end
+    return true
+end
+
+local PlayerController = require("components/playercontroller")
+if CFG.NATIVE_SPELLBOOK_LINK
+    and (_G.TheNet == nil or not _G.TheNet:IsDedicated())
+    and not PlayerController._et_ember_spellbook_shortcut_patched then
+    PlayerController._et_ember_spellbook_shortcut_patched = true
+    local OldDoCharacterCommandWheelButton = PlayerController.DoCharacterCommandWheelButton
+    function PlayerController:DoCharacterCommandWheelButton(...)
+        if self.inst ~= nil and self.inst.prefab == "willow"
+            and TryOpenDedicatedEmberSpellbook(self.inst) then
+            return
+        end
+        return OldDoCharacterCommandWheelButton(self, ...)
+    end
+end
+
 if CFG.R_SPELLBOOK_SHORTCUT
     and _G.AddKeyDownHandler ~= nil
     and (_G.TheNet == nil or not _G.TheNet:IsDedicated()) then
@@ -1609,6 +1641,8 @@ if CFG.R_SPELLBOOK_SHORTCUT
             -- Closing the existing wheel directly also handles the edge case
             -- where a pocket ember and the dedicated-slot ember both exist.
             hud:CloseSpellWheel()
+        elseif TryOpenDedicatedEmberSpellbook(player) then
+            return
         else
             controller:DoCharacterCommandWheelButton()
         end

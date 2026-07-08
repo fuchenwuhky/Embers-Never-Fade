@@ -1,12 +1,19 @@
 local function PreparePouch(inst, owner)
     local pouch = inst._pouch:value()
     local container = pouch ~= nil and pouch.replica.container or nil
-    if container ~= nil then
-        -- ContainerReplica normally receives these through container_opener.
-        -- We deliberately avoid that prefab because it would open a second,
-        -- ordinary container widget on top of our inventory-bar slot.
+    if container ~= nil and container.opener ~= inst then
+        -- We deliberately avoid spawning a container_opener prefab because it
+        -- would open a second, ordinary container widget on top of our
+        -- inventory-bar slot. We still must keep Container:DetachOpener
+        -- (fired when the pouch is removed during shard migration) happy:
+        -- vanilla asserts that RemoveEventCallback receives a function, so
+        -- mirror AttachOpener's ondetachopener wiring instead of leaving it
+        -- nil. We skip only the open task and refresh listeners that
+        -- AttachOpener would also register.
         container.opener = inst
         container._isopen = true
+        container.ondetachopener = function() container:DetachOpener() end
+        pouch:ListenForEvent("onremove", container.ondetachopener, inst)
     end
 end
 

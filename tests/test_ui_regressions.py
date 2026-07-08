@@ -32,8 +32,10 @@ def test_spellbook_shortcuts_use_the_native_command_wheel_path():
     main = read("modmain.lua")
     assert "getlinkedspellbookfn" in main
     assert "DoCharacterCommandWheelButton" in main
+    assert "PlayerController._et_ember_spellbook_shortcut_patched" in main
+    assert "TryOpenDedicatedEmberSpellbook" in main
+    assert "spellbook:OpenSpellBook(player)" in main
     assert "AddKeyDownHandler(_G.KEY_R" in main
-    assert ".components.spellbook:OpenSpellBook(" not in main
     assert "SendModRPCToServer" not in main
 
 
@@ -99,13 +101,28 @@ def test_pouch_classified_is_routed_without_opening_duplicate_ui():
     assert "OpenContainer" not in classified
 
 
+def test_pouch_detach_does_not_assert_on_nil_fn_during_shard_travel():
+    # Vanilla container_replica:DetachOpener calls
+    # RemoveEventCallback("onremove", self.ondetachopener, self.opener), and
+    # entityscript:RemoveEventCallback asserts that fn is a function. The pouch
+    # sets opener manually (no AttachOpener), so it MUST also mirror
+    # AttachOpener's ondetachopener wiring or cave travel asserts on a nil fn.
+    classified = read("scripts/prefabs/et_ember_classified.lua")
+    assert "container.ondetachopener = function() container:DetachOpener() end" in classified
+    assert 'pouch:ListenForEvent("onremove", container.ondetachopener, inst)' in classified
+    assert "container.opener ~= inst" in classified
+
+
 def test_prefilled_pouch_refreshes_after_hud_creation():
     main = read("modmain.lua")
     assert "Existing saves can deliver" in main
     assert "{ 0, .1, .35, 1 }" in main
     assert "invbar.et_ember_slot:RefreshTile()" in main
     widget = read("scripts/widgets/etemberslot.lua")
-    assert "ItemTile.sSetImageFromItem(self.tile.image, item)" in widget
+    assert "ItemTile.sSetImageFromItem(tile.image, item)" in widget
+    assert 'tile.image:SetTexture(EMBER_ATLAS, EMBER_IMAGE)' in widget
+    assert 'EMBER_IMAGE = "willow_ember.tex"' in widget
+    assert "self.et_fallback_icon" in widget
 
 
 def test_shard_travel_uses_component_count_as_the_only_persistent_copy():

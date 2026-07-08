@@ -30,15 +30,19 @@ local ON_OFF = {
 local function Toggle(name, label, hover, default)
     return { name=name, label=label, hover=hover, options=ON_OFF, default=default ~= false }
 end
+local function Round(value, scale)
+    local scaled = value * scale + .5
+    return (scaled - scaled % 1) / scale
+end
 local function Options(minimum, maximum, step, suffix, mult, reverse)
     local rawcount = (maximum - minimum) / step + .5
     local out, count = {}, rawcount - rawcount % 1
     for i=0,count do
         local n = reverse and (maximum - i * step) or (minimum + i * step)
-        n = tonumber(string.format("%.6f", n))
+        n = Round(n, 1000000)
         local shown = n * (mult or 1)
         local integer = shown - shown % 1
-        local text = integer == shown and tostring(integer) or string.format("%.2f", shown):gsub("0+$", ""):gsub("%.$", "")
+        local text = integer == shown and integer or Round(shown, 100)
         out[#out+1] = { description=text..(suffix or ""), data=n }
     end
     return out
