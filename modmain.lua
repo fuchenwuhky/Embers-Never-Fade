@@ -17,6 +17,9 @@ local CONFIG = require("et_config").Load(GetModConfigData)
 local CFG = CONFIG.flags
 local V = CONFIG.values
 local EmberRouting = require("et_ember_routing")
+local PatchRegistry = require("core/patch_registry")
+local EternalStategraphGuard = require("features/eternal_heart/stategraph_guard")
+local EmberSlotShortcutHooks = require("features/ember_slot/shortcut_hooks")
 
 PrefabFiles = { "et_ember_classified", "et_ember_pouch", "et_eternal_heart_fx" }
 
@@ -102,9 +105,8 @@ if not InventoryItem._et_ember_pouch_put_patch then
 
         local willow = owner.components.inventoryitem ~= nil
             and owner.components.inventoryitem:GetGrandOwner() or nil
-        if willow == nil or willow.prefab ~= "willow" then
-            return OldOnPutInInventory(self, owner)
-        end
+        local canroute = willow ~= nil and willow.prefab == "willow"
+            and willow.components ~= nil and willow.components.skilltreeupdater ~= nil
 
         -- This mirrors the base method, except for the final event argument.
         self:SetOwner(owner)
@@ -115,10 +117,12 @@ if not InventoryItem._et_ember_pouch_put_patch then
         if self.onputininventoryfn ~= nil then
             self.onputininventoryfn(self.inst, owner)
         end
-        self.inst:PushEvent("onputininventory", willow)
+        if canroute then
+            self.inst:PushEvent("onputininventory", willow)
+        end
         -- Component ownership remains the pouch, while the replica is routed
         -- to Willow so the owning client receives the item and its spellbook.
-        if self.inst.replica.inventoryitem ~= nil then
+        if canroute and self.inst.replica.inventoryitem ~= nil then
             self.inst.replica.inventoryitem:SetOwner(willow)
         end
 
@@ -198,70 +202,38 @@ TUNING.ETERNAL_HEART_PHASE2_FX_ENABLED = CFG.ETERNAL_PHASE2_FX
 
 if CFG.ETERNAL_HEART then
     _G.STRINGS.PYROMANCY.FIRE_FRENZY = string.format(
-        "永燃之心（%d余烬、%d理智）",
+        "婵犵數濮甸鏍窗濡ゅ懏鏅梻浣侯攰婵倗鍒掗幘宕囨殾閻庡湱濯Σ鑲╃磽娴ｅ壊鍎忛柨鏇畵閸┾偓妞ゆ帒锕︾粔闈浢瑰鍛沪濞ｅ洤锕畷鍫曨敆娴ｅ搫寮?d濠电姷鏁搁崑鐘诲箵椤忓棗绶ゅΔ锝呭暞閸嬶紕鎲搁弬璺ㄦ殾闁哄洢鍨圭粻鐟懊归敐鍫濃偓?d闂傚倸鍊峰ù鍥х暦閻㈢纾绘繛鎴烆焸濞戞ǚ鏋庨煫鍥э攻閻庢椽姊洪棃娑氬妞わ缚鍗冲?,
         ETERNAL_HEART_START_EMBERS,
         ETERNAL_HEART_START_SANITY)
-    _G.STRINGS.SKILLTREE.WILLOW.WILLOW_FIRE_FRENZY_TITLE = "永燃之心"
+    _G.STRINGS.SKILLTREE.WILLOW.WILLOW_FIRE_FRENZY_TITLE = "婵犵數濮甸鏍窗濡ゅ懏鏅梻浣侯攰婵倗鍒掗幘宕囨殾閻庡湱濯Σ鑲╃磽娴ｅ壊鍎忛柨鏇畵閸┾偓妞ゆ帒锕︾粔闈浢瑰鍛沪濞?
     _G.STRINGS.SKILLTREE.WILLOW.WILLOW_FIRE_FRENZY_DESC =
         string.format(
-            "消耗%d余烬和%d理智进入永燃状态；再次释放可主动关闭。",
+            "婵犵數濮烽弫鎼佸磻閻愬搫鍨傞柣銏犳啞閸嬪鏌熼悧鍫熺凡闁?d濠电姷鏁搁崑鐘诲箵椤忓棗绶ゅΔ锝呭暞閸嬶紕鎲搁弬璺ㄦ殾闁哄洢鍨圭粻鐟懊归敐鍛暈闁?d闂傚倸鍊峰ù鍥х暦閻㈢纾绘繛鎴烆焸濞戞ǚ鏋庨煫鍥э攻閻庢椽姊洪棃娑氬婵☆偅鐟︾粋宥夊Χ閸℃瑧顔曢梺鐟邦嚟娴兼繈顢旈崟闈涙闂佹儳娴氶崑鍛村矗韫囨柧绻嗘い鏍ㄧ矊閸斿鏌熼崣澶嬪€愰柡灞剧洴閺佸秹宕￠悙鏉戭槱闂佺顑嗛崝娆撳蓟閵堝浼犻柕澶樺枟濮ｅ矂姊虹粙娆惧剱闁规瓕宕电划顓㈡偄閸濄儳鐦堥梺鍛婃处閸嬪鍩€椤掆偓濞尖€愁潖濞差亜宸濆┑鐘插€搁～宀€绱撴担鍓叉Ш闁轰礁顭烽妴渚€寮撮悢娲闂佸憡绋戦敃锕傚储閹烘挾绡€闁汇垽娼у瓭闂佸摜鍣ラ崹璺侯嚕閹埇浜归柟鐑樻尵閸樺崬鈹戦悙鍙夘棡闁挎岸鏌ｈ箛鏇炴灈闁诡喗顨婂Λ鍐ㄢ槈濮樺崬濮遍柣搴ゎ潐濞叉鎹㈤崼鐔剁箚闁归棿绀佸敮闂侀潧顦崕宕囩矙閹达附鈷掗柛灞捐壘閳ь剚鎮傚畷鎴﹀幢濞戞ê鍋嶉悷婊呭鐢帡鎮?,
             ETERNAL_HEART_START_EMBERS,
             ETERNAL_HEART_START_SANITY)
-    _G.STRINGS.CHARACTERS.GENERIC.ACTIONFAIL.CASTAOE.LOW_SANITY = "理智不足，无法点燃永燃之心。"
-    _G.STRINGS.CHARACTERS.WILLOW.ACTIONFAIL.CASTAOE.LOW_SANITY = "我的脑袋还不够热！"
+    _G.STRINGS.CHARACTERS.GENERIC.ACTIONFAIL.CASTAOE.LOW_SANITY = "闂傚倸鍊峰ù鍥х暦閻㈢纾绘繛鎴烆焸濞戞ǚ鏋庨煫鍥э攻閻庢椽姊洪棃娑氬婵☆偅鐩崺銏ゅ籍閸屾浜炬鐐茬仢閸旀岸鏌ｅΔ鈧Λ婵嗙暦娴兼潙鍗抽柕蹇ョ磿閸欏棗鈹戦悙鏉戠仸閽冭鲸绻濋埀顒勬偋閸粎绠氬銈嗗姉婵挳鍩€椤掍焦绀嬮柛鈹垮灲瀵噣宕煎┑鍡楃ギ闂備胶绮…鍫濐嚕閹捐绀岄柡宥庡幗閳锋垹绱撴担鑲℃垹绮堥埀顒勬⒑閸濄儱娅忛柛銊ゅ嵆閵嗗懏绺界粙鍧楀敹闂侀潧顧€缁犳垶绂嶉悙鐑樷拺闁告稑锕ゆ竟鍐煕濠娾偓缁€渚€骞冮崼銉︹拻濠电姴楠告禍婊勭箾鐏炲倸鈧繂鐣烽鐐参╅柍杞拌兌閸?
+    _G.STRINGS.CHARACTERS.WILLOW.ACTIONFAIL.CASTAOE.LOW_SANITY = "闂傚倸鍊烽懗鍫曞箠閹剧粯鍋ら柕濞炬櫅閸ㄥ倿鏌ｉ悢绋款棎闁哄妫冮弻鐔告綇妤ｅ啯顎嶉梺鎼炲€曞ú顓㈠蓟閻斿憡缍囬柛鎾楀憛锝夋⒑閸濆嫭顥犻柛鐘崇墪椤曪綁宕奸弴鐐靛幐闂佺顑愰崹鐢稿磻閹邦喖鍨濇い鎾跺枎缁剁偤鎮楅敐搴濈敖缂佹劗鍋ゅ铏圭磼濡崵鍙嗛梺鍦拡閸嬪﹤鐣峰┑鍥ь嚤閻庢稒顭囬崣?
 end
 
 -- Willow still receives damage during Eternal Heart, but player-control state
 -- transitions are suppressed. Component-level freeze/sleep/pin prevention is
 -- handled by et_eternal_heart; these are the remaining SG-driven reactions.
-if CFG.ETERNAL_HEART then
-    local ETERNAL_HEART_CONTROL_EVENTS = {
-        attacked = "hit", knockback = "hit", startled = "hit", repelled = "hit",
-        snared = "pin",
-        knockedout = "sleep", freeze = "freeze", pinned = "pin",
-        startle = "fear", epicscare = "fear", panic = "fear",
-    }
-    local function BlocksControl(kind)
-        return (kind == "hit" and CFG.ETERNAL_HITSTUN_IMMUNITY)
-            or (kind == "sleep" and CFG.ETERNAL_SLEEP_IMMUNITY)
-            or (kind == "freeze" and CFG.ETERNAL_FREEZE_IMMUNITY)
-            or (kind == "pin" and CFG.ETERNAL_PIN_IMMUNITY)
-            or kind == "fear"
-    end
-
-    local function PatchEternalHeartStategraph(sg)
-        for eventname, event in pairs(sg.events) do
-            local kind = ETERNAL_HEART_CONTROL_EVENTS[eventname]
-            if kind ~= nil and BlocksControl(kind) and not event._et_eternal_heart_wrapped then
-                event._et_eternal_heart_wrapped = true
-                local oldfn = event.fn
-                event.fn = function(inst, data, ...)
-                    if inst:HasTag("et_eternal_heart") then
-                        return
-                    end
-                    return oldfn(inst, data, ...)
-                end
-            end
-        end
-    end
-
-    AddStategraphPostInit("wilson", PatchEternalHeartStategraph)
-    AddStategraphPostInit("wilson_client", PatchEternalHeartStategraph)
-end
+EternalStategraphGuard.Install(CFG)
 
 local SpellBookCooldowns = require("components/spellbookcooldowns")
-if CFG.ETERNAL_HEART and not SpellBookCooldowns._et_eternal_heart_patched then
-    SpellBookCooldowns._et_eternal_heart_patched = true
-    local OldRestartSpellCooldown = SpellBookCooldowns.RestartSpellCooldown
-    function SpellBookCooldowns:RestartSpellCooldown(spellname, duration)
-        local heart = self.inst.components.et_eternal_heart
-        if heart ~= nil and heart:IsActive() and not heart._ending_spell_lock
-            and (spellname == "lunar_fire" or spellname == "shadow_fire") then
-            heart:BeginSpellLock(spellname)
-            return OldRestartSpellCooldown(self, spellname, 3600)
+if CFG.ETERNAL_HEART then
+    PatchRegistry.Once(SpellBookCooldowns, "_et_eternal_heart_patched", function()
+        local OldRestartSpellCooldown = SpellBookCooldowns.RestartSpellCooldown
+        function SpellBookCooldowns:RestartSpellCooldown(spellname, duration)
+            local heart = self.inst.components.et_eternal_heart
+            if heart ~= nil and heart:IsActive() and not heart._ending_spell_lock
+                and (spellname == "lunar_fire" or spellname == "shadow_fire") then
+                heart:BeginSpellLock(spellname)
+                return OldRestartSpellCooldown(self, spellname, 3600)
+            end
+            return OldRestartSpellCooldown(self, spellname, duration)
         end
-        return OldRestartSpellCooldown(self, spellname, duration)
-    end
+    end)
 end
 
 -- Tunable skill values selected in the design document.
@@ -531,10 +503,10 @@ if CFG.ETERNAL_HEART and willowdefs ~= nil and willowdefs.willow_fire_frenzy ~= 
     -- Skill-tree definitions cache their localized strings when the module is
     -- loaded, which may happen before modmain changes STRINGS. Replace the
     -- cached values as well so both new and existing worlds show the new name.
-    willowdefs.willow_fire_frenzy.title = "永燃之心"
+    willowdefs.willow_fire_frenzy.title = "婵犵數濮甸鏍窗濡ゅ懏鏅梻浣侯攰婵倗鍒掗幘宕囨殾閻庡湱濯Σ鑲╃磽娴ｅ壊鍎忛柨鏇畵閸┾偓妞ゆ帒锕︾粔闈浢瑰鍛沪濞?
     willowdefs.willow_fire_frenzy.desc =
         string.format(
-            "消耗%d余烬和%d理智进入永燃状态；再次释放可主动关闭。",
+            "婵犵數濮烽弫鎼佸磻閻愬搫鍨傞柣銏犳啞閸嬪鏌熼悧鍫熺凡闁?d濠电姷鏁搁崑鐘诲箵椤忓棗绶ゅΔ锝呭暞閸嬶紕鎲搁弬璺ㄦ殾闁哄洢鍨圭粻鐟懊归敐鍛暈闁?d闂傚倸鍊峰ù鍥х暦閻㈢纾绘繛鎴烆焸濞戞ǚ鏋庨煫鍥э攻閻庢椽姊洪棃娑氬婵☆偅鐟︾粋宥夊Χ閸℃瑧顔曢梺鐟邦嚟娴兼繈顢旈崟闈涙闂佹儳娴氶崑鍛村矗韫囨柧绻嗘い鏍ㄧ矊閸斿鏌熼崣澶嬪€愰柡灞剧洴閺佸秹宕￠悙鏉戭槱闂佺顑嗛崝娆撳蓟閵堝浼犻柕澶樺枟濮ｅ矂姊虹粙娆惧剱闁规瓕宕电划顓㈡偄閸濄儳鐦堥梺鍛婃处閸嬪鍩€椤掆偓濞尖€愁潖濞差亜宸濆┑鐘插€搁～宀€绱撴担鍓叉Ш闁轰礁顭烽妴渚€寮撮悢娲闂佸憡绋戦敃锕傚储閹烘挾绡€闁汇垽娼у瓭闂佸摜鍣ラ崹璺侯嚕閹埇浜归柟鐑樻尵閸樺崬鈹戦悙鍙夘棡闁挎岸鏌ｈ箛鏇炴灈闁诡喗顨婂Λ鍐ㄢ槈濮樺崬濮遍柣搴ゎ潐濞叉鎹㈤崼鐔剁箚闁归棿绀佸敮闂侀潧顦崕宕囩矙閹达附鈷掗柛灞捐壘閳ь剚鎮傚畷鎴﹀幢濞戞ê鍋嶉悷婊呭鐢帡鎮?,
             ETERNAL_HEART_START_EMBERS,
             ETERNAL_HEART_START_SANITY)
 end
@@ -691,7 +663,7 @@ local function WrapSpellItem(item)
     if CFG.ETERNAL_HEART and item.anims.idle.anim == "fire_frenzy" then
         -- Willow's spell item also caches its label at module load time.
         item.label = string.format(
-            "永燃之心（%d余烬、%d理智）",
+            "婵犵數濮甸鏍窗濡ゅ懏鏅梻浣侯攰婵倗鍒掗幘宕囨殾閻庡湱濯Σ鑲╃磽娴ｅ壊鍎忛柨鏇畵閸┾偓妞ゆ帒锕︾粔闈浢瑰鍛沪濞ｅ洤锕畷鍫曨敆娴ｅ搫寮?d濠电姷鏁搁崑鐘诲箵椤忓棗绶ゅΔ锝呭暞閸嬶紕鎲搁弬璺ㄦ殾闁哄洢鍨圭粻鐟懊归敐鍫濃偓?d闂傚倸鍊峰ù鍥х暦閻㈢纾绘繛鎴烆焸濞戞ǚ鏋庨煫鍥э攻閻庢椽姊洪棃娑氬妞わ缚鍗冲?,
             ETERNAL_HEART_START_EMBERS,
             ETERNAL_HEART_START_SANITY)
     end
@@ -705,7 +677,7 @@ local function WrapSpellItem(item)
             -- CASTAOE's right-click prompt reads SpellBook:GetSpellName().
             -- Set it after the vanilla callback so cached vanilla text cannot
             -- overwrite the Eternal Heart action name.
-            inst.components.spellbook:SetSpellName("永燃之心")
+            inst.components.spellbook:SetSpellName("婵犵數濮甸鏍窗濡ゅ懏鏅梻浣侯攰婵倗鍒掗幘宕囨殾閻庡湱濯Σ鑲╃磽娴ｅ壊鍎忛柨鏇畵閸┾偓妞ゆ帒锕︾粔闈浢瑰鍛沪濞?)
         end
         inst._et_selecting_spell_anim = nil
         return result
@@ -815,6 +787,15 @@ AddPrefabPostInit("willow_ember", function(inst)
         end
     end
 
+    if CFG.EMBER_ATTRACTION and _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
+        QueueEmberAttraction(inst, .35)
+        -- A held ember cancels its attraction task. Re-arm it whenever the
+        -- real item is manually dropped again.
+        inst:ListenForEvent("ondropped", function(item)
+            QueueEmberAttraction(item, .1)
+        end)
+    end
+
 end)
 
 --------------------------------------------------------------------------
@@ -826,6 +807,25 @@ AddClassPostConstruct("widgets/inventorybar", function(self)
     end
     local EmberSlot = require("widgets/etemberslot")
 
+    local function GetEmberSlotOffset(invbar)
+        if invbar ~= nil and invbar.inv ~= nil and invbar.inv[1] ~= nil and invbar.inv[2] ~= nil then
+            local p1 = invbar.inv[1]:GetPosition()
+            local p2 = invbar.inv[2]:GetPosition()
+            local spacing = math.abs(p2.x - p1.x)
+            if spacing > 0 then
+                return spacing
+            end
+        end
+        return 82
+    end
+
+    local function HasExtendedInventoryLayout(invbar)
+        -- Compatibility guard for inventory overhaul mods (e.g. 45-slot packs):
+        -- when they add extra rows/slots, injecting our custom list navigation
+        -- can interfere with their own layout math and focus routing.
+        return invbar ~= nil and invbar.inv ~= nil and #invbar.inv > 15
+    end
+
     local function AttachSlot(invbar)
         if invbar.owner == nil or invbar.owner.prefab ~= "willow" or invbar.toprow == nil or invbar.inv[1] == nil then
             return
@@ -834,19 +834,32 @@ AddClassPostConstruct("widgets/inventorybar", function(self)
         local pouch = classified ~= nil and classified:IsValid() and classified._pouch:value() or nil
         local container = pouch ~= nil and pouch.replica.container or nil
         if container == nil then return end
+        local function RefreshEmberSlot()
+            if invbar.et_ember_slot ~= nil and invbar.et_ember_slot.inst:IsValid() then
+                invbar.et_ember_slot:RefreshTile()
+            end
+        end
         if invbar.et_ember_slot ~= nil and invbar.et_ember_slot.inst:IsValid() then
             invbar.et_ember_slot:RefreshTile()
             local pos = invbar.inv[1]:GetPosition()
-            invbar.et_ember_slot:SetPosition(pos.x - 82, pos.y, pos.z)
+            invbar.et_ember_slot:SetPosition(pos.x - GetEmberSlotOffset(invbar), pos.y, pos.z)
             return
         end
-        invbar.et_ember_slot = invbar.toprow:AddChild(EmberSlot(invbar.owner, container))
+        -- Attach to inventorybar root so this overlay slot does not participate
+        -- in third-party toprow size/layout calculations.
+        invbar.et_ember_slot = invbar:AddChild(EmberSlot(invbar.owner, container))
         invbar.et_ember_slot.top_align_tip = invbar.inv[1].top_align_tip
-        invbar.et_ember_list = { invbar.et_ember_slot }
+        invbar.et_ember_list = HasExtendedInventoryLayout(invbar)
+            and nil
+            or { invbar.et_ember_slot }
         local pos = invbar.inv[1]:GetPosition()
-        invbar.et_ember_slot:SetPosition(pos.x - 82, pos.y, pos.z)
-        invbar.inst:ListenForEvent("itemget", function() invbar.et_ember_slot:RefreshTile() end, pouch)
-        invbar.inst:ListenForEvent("itemlose", function() invbar.et_ember_slot:RefreshTile() end, pouch)
+        invbar.et_ember_slot:SetPosition(pos.x - GetEmberSlotOffset(invbar), pos.y, pos.z)
+        invbar.inst:ListenForEvent("itemget", RefreshEmberSlot, pouch)
+        invbar.inst:ListenForEvent("itemlose", RefreshEmberSlot, pouch)
+        invbar.inst:ListenForEvent("refresh", RefreshEmberSlot, pouch)
+        invbar.inst:ListenForEvent("refreshinventory", RefreshEmberSlot, invbar.owner)
+        invbar.inst:ListenForEvent("itemget", RefreshEmberSlot, invbar.owner)
+        invbar.inst:ListenForEvent("itemlose", RefreshEmberSlot, invbar.owner)
 
         -- Existing saves can deliver the container's initial itemget before
         -- this HUD widget is constructed. Recheck across the first second so
@@ -865,6 +878,9 @@ AddClassPostConstruct("widgets/inventorybar", function(self)
     local OldGetInventoryLists = self.GetInventoryLists
     self.GetInventoryLists = function(invbar, same_container_only)
         local lists = OldGetInventoryLists(invbar, same_container_only)
+        if HasExtendedInventoryLayout(invbar) then
+            return lists
+        end
         local special = invbar.et_ember_list
         if special == nil or special[1] == nil or not special[1].inst:IsValid() then
             return lists
@@ -1191,17 +1207,6 @@ StartEmberAttraction = function(inst)
         inst.Transform:SetPosition(x + dx / dist * step, y, z + dz / dist * step)
     end)
 end
-
-AddPrefabPostInit("willow_ember", function(inst)
-    if CFG.EMBER_ATTRACTION and _G.TheWorld ~= nil and _G.TheWorld.ismastersim then
-        QueueEmberAttraction(inst, .35)
-        -- A held ember cancels its attraction task.  Re-arm it whenever the
-        -- real item is manually dropped again.
-        inst:ListenForEvent("ondropped", function(item)
-            QueueEmberAttraction(item, .1)
-        end)
-    end
-end)
 
 --------------------------------------------------------------------------
 -- Lighter and Bernie durability.
@@ -1577,7 +1582,7 @@ local function OnWillowEntityDeath(inst, data)
 end
 
 local function GetDedicatedEmberSpellbook(player)
-    if player == nil then return nil end
+    if player == nil or player:HasTag("wonkey") then return nil end
     if _G.TheWorld ~= nil and _G.TheWorld.ismastersim
         and player.components ~= nil and player.components.et_ember_storage ~= nil then
         local container = player.components.et_ember_storage:GetContainer()
@@ -1591,69 +1596,34 @@ end
 
 local function TryOpenDedicatedEmberSpellbook(player)
     local hud = player ~= nil and player.HUD or nil
+    local controller = player ~= nil and player.components ~= nil and player.components.playercontroller or nil
     local ember = GetDedicatedEmberSpellbook(player)
-    local spellbook = ember ~= nil and ember:IsValid()
-        and ember.components ~= nil and ember.components.spellbook or nil
-    if hud == nil or spellbook == nil or not spellbook:CanBeUsedBy(player) then
+    if player == nil or player:HasTag("wonkey")
+        or hud == nil or controller == nil or ember == nil or not ember:IsValid() then
         return false
     end
+
+    local spellbook = ember.components ~= nil and ember.components.spellbook or nil
+    local canuse = spellbook ~= nil and spellbook:CanBeUsedBy(player)
+    if not canuse and ember.replica ~= nil and ember.replica.inventoryitem ~= nil then
+        canuse = ember.replica.inventoryitem:IsGrandOwner(player)
+    end
+    if not canuse then
+        return false
+    end
+
     ember:PushEvent("willow_ember._updatespells")
     if hud:GetCurrentOpenSpellBook() == ember then
         hud:CloseSpellWheel()
-    else
-        spellbook:OpenSpellBook(player)
+        return true
     end
+
+    local action = _G.BufferedAction(player, nil, _G.ACTIONS.USESPELLBOOK, ember)
+    controller:DoAction(action)
     return true
 end
 
-local PlayerController = require("components/playercontroller")
-if CFG.NATIVE_SPELLBOOK_LINK
-    and (_G.TheNet == nil or not _G.TheNet:IsDedicated())
-    and not PlayerController._et_ember_spellbook_shortcut_patched then
-    PlayerController._et_ember_spellbook_shortcut_patched = true
-    local OldDoCharacterCommandWheelButton = PlayerController.DoCharacterCommandWheelButton
-    function PlayerController:DoCharacterCommandWheelButton(...)
-        if self.inst ~= nil and self.inst.prefab == "willow"
-            and TryOpenDedicatedEmberSpellbook(self.inst) then
-            return
-        end
-        return OldDoCharacterCommandWheelButton(self, ...)
-    end
-end
-
-if CFG.R_SPELLBOOK_SHORTCUT
-    and (_G.TheNet == nil or not _G.TheNet:IsDedicated()) then
-    -- AddKeyDownHandler is NOT a global -- it is a method on the Input
-    -- component (scripts/input.lua: Input:AddKeyDownHandler(key, fn)), so it
-    -- must be called as TheInput:AddKeyDownHandler(...). The dedicated-server
-    -- guard above must come first: on dedicated servers TheInput/AddKeyDownHandler
-    -- do not exist, and reading the name (even through _G.) trips strict.lua's
-    -- __index on _G. On clients TheInput is a declared global and the method
-    -- exists, so this is safe.
-    _G.TheInput:AddKeyDownHandler(_G.KEY_R, function()
-        local player = _G.ThePlayer
-        local hud = player ~= nil and player.HUD or nil
-        local controller = player ~= nil and player.components.playercontroller or nil
-        if player == nil or player.prefab ~= "willow" or player:HasTag("playerghost")
-            or hud == nil or controller == nil or hud:HasInputFocus()
-            or _G.TheFrontEnd:GetActiveScreen() ~= hud
-            or _G.TheInput:IsKeyDown(_G.KEY_CTRL)
-            or _G.TheInput:IsKeyDown(_G.KEY_SHIFT)
-            or _G.TheInput:IsKeyDown(_G.KEY_ALT) then
-            return
-        end
-        if hud:GetCurrentOpenSpellBook() ~= nil then
-            -- CLOSESPELLBOOK is client-only in the vanilla controller path.
-            -- Closing the existing wheel directly also handles the edge case
-            -- where a pocket ember and the dedicated-slot ember both exist.
-            hud:CloseSpellWheel()
-        elseif TryOpenDedicatedEmberSpellbook(player) then
-            return
-        else
-            controller:DoCharacterCommandWheelButton()
-        end
-    end)
-end
+EmberSlotShortcutHooks.Install(CFG, TryOpenDedicatedEmberSpellbook)
 
 AddPlayerPostInit(function(inst)
     if inst.prefab ~= "willow" then

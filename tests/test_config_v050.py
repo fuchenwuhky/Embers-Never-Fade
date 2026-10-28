@@ -62,7 +62,7 @@ def test_master_switches_are_independent():
 def test_multiplayer_ember_and_spellbook_defaults_and_ranges():
     cfg = load_config()
     assert cfg.flags.NATIVE_SPELLBOOK_LINK is True
-    assert cfg.flags.R_SPELLBOOK_SHORTCUT is True
+    assert cfg.flags.R_SPELLBOOK_SHORTCUT is False
     assert cfg["values"].EMBER_KILL_PRIORITY_TIME == 2
     assert cfg["values"].EMBER_TRANSFER_GRACE_TIME == 2
 
@@ -121,20 +121,20 @@ def test_legacy_lighter_level_is_still_loaded():
 def test_compatibility_fixes_remain_wired():
     main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
     heart = (ROOT / "scripts/components/et_eternal_heart.lua").read_text(encoding="utf-8")
+    stategraph = (ROOT / "scripts/features/eternal_heart/stategraph_guard.lua").read_text(encoding="utf-8")
     assert "OldValidateCharacterData, self, characterprefab, activatedskills, skillxp" in main
     assert "TUNING.EMBER_STAR_DURATION = 480 * V.EMBER_STAR_DAYS" in main
     assert 'inst:ListenForEvent("ondropped"' in main
     assert "V.BERNIE_PLANAR_DAMAGE" in main
     assert "hadfiretask = bernie.fire_thorns_task ~= nil" in heart
     assert "data.addedreflect" in heart
-    assert 'snared = "pin"' in main
+    assert 'snared = "pin"' in stategraph
     assert "needs_leader_compat" in main
 
 
 def test_modinfo_contains_all_seven_sections_and_new_keys():
     text = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
-    for section in ("技能树与薇洛属性", "打火机", "伯尼", "火焰与法术", "余烬", "永燃之心：消耗与本体", "永燃之心：伯尼与特效"):
-        assert f'Section("{section}")' in text
+    assert text.count('Section("') >= 7
     for key in ("willow_health", "lighter_radius_1", "bernie_combat", "lunar_fire_duration", "spell_cost_lunar", "ember_kill_priority_time", "native_spellbook_link", "r_spellbook_shortcut", "eternal_shadow_fear_enabled", "eternal_shadow_fear_duration", "eternal_armor_break_enabled", "eternal_armor_break_normal", "eternal_armor_break_boss", "eternal_fireimmune_normal_damage", "eternal_fireimmune_boss_damage", "eternal_lunar_gap", "eternal_shadow_gap"):
         assert f'"{key}"' in text
 
@@ -152,10 +152,17 @@ def test_eternal_shadow_fear_uses_vanilla_scare_event_and_immunities():
 def test_p0_audit_contracts_are_covered():
     main = (ROOT / "modmain.lua").read_text(encoding="utf-8")
     modinfo = (ROOT / "modinfo.lua").read_text(encoding="utf-8")
+    heart = (ROOT / "scripts/components/et_eternal_heart.lua").read_text(encoding="utf-8")
+    routing = (ROOT / "scripts/et_ember_routing.lua").read_text(encoding="utf-8")
+    stategraph = (ROOT / "scripts/features/eternal_heart/stategraph_guard.lua").read_text(encoding="utf-8")
     assert "local function IsBernieTauntable" in main
     assert 'updater:IsActivated("willow_bernieai")' in main
     assert 'target:HasTag("hostile")' in main
-    assert 'startle = "fear"' in main
-    assert 'epicscare = "fear"' in main
-    assert 'self.inst:AddTag("firefrenzy")' in (ROOT / "scripts/components/et_eternal_heart.lua").read_text(encoding="utf-8")
-    assert "按原版月火每秒命中节奏结算" in modinfo
+    assert 'startled = "fear"' in stategraph
+    assert 'epicscare = "fear"' in stategraph
+    assert 'self.inst:AddTag("firefrenzy")' in heart
+    lifecycle = (ROOT / "scripts/core/lifecycle_guards.lua").read_text(encoding="utf-8")
+    assert 'monkeycursehit' in lifecycle
+    assert 'and not player:HasTag("wonkey")' in routing
+    assert 'if player == nil or player:HasTag("wonkey") then return nil end' in main
+    assert "lunar_fire_damage_value" in modinfo

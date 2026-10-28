@@ -42,6 +42,13 @@ local function Attach(inst)
     end
 end
 
+local function OnCountDirty(inst)
+    local owner = inst._owner:value()
+    if owner ~= nil then
+        owner:PushEvent("et_ember_pouch_dirty")
+    end
+end
+
 local function RetryAttach(inst)
     if inst._et_attach_task ~= nil then return end
     local attempts = 0
@@ -75,10 +82,12 @@ local function fn()
     inst:AddTag("CLASSIFIED")
     inst._owner = net_entity(inst.GUID, "et_ember_classified.owner", "et_ember_owner_dirty")
     inst._pouch = net_entity(inst.GUID, "et_ember_classified.pouch", "et_ember_pouch_net_dirty")
+    inst._count = net_shortint(inst.GUID, "et_ember_classified.count", "et_ember_count_dirty")
     inst.entity:SetPristine()
     if not TheWorld.ismastersim then
         inst:ListenForEvent("et_ember_owner_dirty", Attach)
         inst:ListenForEvent("et_ember_pouch_net_dirty", Dirty)
+        inst:ListenForEvent("et_ember_count_dirty", OnCountDirty)
         -- Initial net values can arrive before the inventory HUD finishes
         -- rebuilding during shard travel, so do not rely on one dirty event.
         inst:DoTaskInTime(0, RetryAttach)

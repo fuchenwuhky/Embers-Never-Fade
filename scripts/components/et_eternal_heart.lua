@@ -1,3 +1,8 @@
+local ok, LifecycleGuards = pcall(require, "core/lifecycle_guards")
+if not ok then
+    LifecycleGuards = require("lifecycle_guards")
+end
+
 local EternalHeart = Class(function(self, inst)
     self.inst = inst
     self.active = false
@@ -16,10 +21,10 @@ local EternalHeart = Class(function(self, inst)
     self.bernietaunttask = nil
     self.had_firefrenzy_tag = false
 
-    inst:ListenForEvent("death", function() self:Stop("death") end)
-    inst:ListenForEvent("ms_becameghost", function() self:Stop("ghost") end)
-    inst:ListenForEvent("onremove", function() self:Stop("remove") end)
-    inst:ListenForEvent("stopchannelcast", function()
+    LifecycleGuards.BindCommonCharacterStops(inst, self, function(reason)
+        self:Stop(reason)
+    end)
+    LifecycleGuards.Listen(inst, self, "stopchannelcast", function()
         if self.active and self.spelllocks.lunar_fire then
             self:EndSpellLock("lunar_fire")
         end
@@ -444,10 +449,15 @@ function EternalHeart:Stop(reason)
     local cooldowns = self.inst.components.spellbookcooldowns
     if cooldowns ~= nil then
         for spellname in pairs(self.spelllocks) do
+            local spellhash = type(spellname) == "string" and hash(spellname) or spellname
+            local current = cooldowns.cooldowns ~= nil and cooldowns.cooldowns[spellhash] or nil
+            local cooldown = current ~= nil and current.GetLength ~= nil and current:GetLength() or nil
+            if cooldown == nil then
+                cooldown = spellname == "lunar_fire"
+                    and TUNING.WILLOW_LUNAR_FIRE_COOLDOWN
+                    or TUNING.WILLOW_SHADOW_FIRE_COOLDOWN
+            end
             cooldowns:StopSpellCooldown(spellname)
-            local cooldown = spellname == "lunar_fire"
-                and TUNING.WILLOW_LUNAR_FIRE_COOLDOWN
-                or TUNING.WILLOW_SHADOW_FIRE_COOLDOWN
             cooldowns:RestartSpellCooldown(spellname, cooldown)
         end
     end
@@ -481,6 +491,7 @@ function EternalHeart:Stop(reason)
 end
 
 function EternalHeart:OnRemoveFromEntity()
+    LifecycleGuards.Clear(self.inst, self)
     self:Stop("component_removed")
 end
 

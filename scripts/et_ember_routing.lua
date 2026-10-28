@@ -33,6 +33,7 @@ end
 function Routing.IsEligible(player)
     return IsWillow(player)
         and not player:HasTag("playerghost")
+        and not player:HasTag("wonkey")
         and player.components ~= nil
         and player.components.health ~= nil
         and not player.components.health:IsDead()

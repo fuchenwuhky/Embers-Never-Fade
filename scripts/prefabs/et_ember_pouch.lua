@@ -35,8 +35,10 @@ local function fn()
     -- is an always-visible HUD slot, so treat it as opened only for the Willow
     -- it is bound to without firing the normal OpenContainer UI.
     inst.components.container.IsOpenedBy = function(container, player)
+        local inventoryitem = inst.components.inventoryitem
         return player ~= nil
-            and inst.components.inventoryitem:GetGrandOwner() == player
+            and inventoryitem ~= nil
+            and inventoryitem:GetGrandOwner() == player
     end
     return inst
 end

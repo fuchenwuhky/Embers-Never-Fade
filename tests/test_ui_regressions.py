@@ -30,12 +30,15 @@ def test_fake_slot_rpc_and_proxy_paths_are_not_registered():
 
 def test_spellbook_shortcuts_use_the_native_command_wheel_path():
     main = read("modmain.lua")
+    shortcuts = read("scripts/features/ember_slot/shortcut_hooks.lua")
     assert "getlinkedspellbookfn" in main
-    assert "DoCharacterCommandWheelButton" in main
-    assert "PlayerController._et_ember_spellbook_shortcut_patched" in main
+    assert "EmberSlotShortcutHooks.Install(CFG, TryOpenDedicatedEmberSpellbook)" in main
+    assert "DoCharacterCommandWheelButton" in shortcuts
+    assert "PlayerController._et_ember_spellbook_shortcut_patched" in shortcuts
     assert "TryOpenDedicatedEmberSpellbook" in main
-    assert "spellbook:OpenSpellBook(player)" in main
-    assert "AddKeyDownHandler(_G.KEY_R" in main
+    assert "_G.BufferedAction(player, nil, _G.ACTIONS.USESPELLBOOK, ember)" in main
+    assert "controller:DoAction(action)" in main
+    assert "TheInput:AddKeyDownHandler(KEY_R" in shortcuts
     assert "SendModRPCToServer" not in main
 
 
@@ -46,17 +49,17 @@ def test_r_shortcut_does_not_trigger_strict_mode_on_dedicated_servers():
     # call is a nil global and crashes mod load. The dedicated-server guard
     # must come first so the name is never touched on dedicated servers
     # (strict.lua's __index on _G would otherwise raise "is not declared").
-    main = read("modmain.lua")
-    block = main.split("if CFG.R_SPELLBOOK_SHORTCUT", 1)[1]
+    shortcuts = read("scripts/features/ember_slot/shortcut_hooks.lua")
+    block = shortcuts.split("if cfg.R_SPELLBOOK_SHORTCUT", 1)[1]
     block = block.split("\nend\n", 1)[0]
     head = block.split("AddKeyDownHandler(")[0]
-    assert "not _G.TheNet:IsDedicated()" in head
+    assert "not TheNet:IsDedicated()" in head
     assert "rawget" not in block
     assert "_G.AddKeyDownHandler" not in block
     # The bare call form (AddKeyDownHandler at line start) is a nil global and
     # crashes mod load; the method form _G.TheInput:AddKeyDownHandler is required.
     assert "\n    AddKeyDownHandler(_G.KEY_R" not in block
-    assert "_G.TheInput:AddKeyDownHandler(_G.KEY_R" in block
+    assert "TheInput:AddKeyDownHandler(KEY_R" in block
 
 
 def test_controller_navigation_uses_the_real_slot_widget():
@@ -107,18 +110,23 @@ def test_pouch_put_event_uses_willow_without_changing_real_owner():
     assert "InventoryItem._et_ember_pouch_put_patch" in main
     assert 'owner:HasTag("et_ember_pouch")' in main
     assert "self:SetOwner(owner)" in main
+    assert "local canroute = willow ~= nil and willow.prefab == \"willow\"" in main
+    assert "if canroute then" in main
     assert 'self.inst:PushEvent("onputininventory", willow)' in main
-    assert "self.inst.replica.inventoryitem:SetOwner(willow)" in main
-    assert 'willow.prefab ~= "willow"' in main
+    assert "if canroute and self.inst.replica.inventoryitem ~= nil then" in main
+    assert "willow.components.skilltreeupdater ~= nil" in main
 
 
 def test_pouch_classified_is_routed_without_opening_duplicate_ui():
     storage = read("scripts/components/et_ember_storage.lua")
     classified = read("scripts/prefabs/et_ember_classified.lua")
+    pouch = read("scripts/prefabs/et_ember_pouch.lua")
     assert "container.classified.Network:SetClassifiedTarget(self.inst)" in storage
     assert "container.opener = inst" in classified
     assert "container._isopen = true" in classified
     assert "OpenContainer" not in classified
+    assert "local inventoryitem = inst.components.inventoryitem" in pouch
+    assert "and inventoryitem ~= nil" in pouch
 
 
 def test_pouch_detach_does_not_assert_on_nil_fn_during_shard_travel():
